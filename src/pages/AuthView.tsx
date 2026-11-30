@@ -406,9 +406,6 @@ export function AuthView({
             <a href="#lifecycle" className="hover:text-[#0B0B14] transition-colors whitespace-nowrap shrink-0">
               How It Works
             </a>
-            <a href="#departments" className="hover:text-[#0B0B14] transition-colors whitespace-nowrap shrink-0">
-              Departments
-            </a>
             <a href="#accountability" className="hover:text-[#0B0B14] transition-colors whitespace-nowrap shrink-0">
               Accountability
             </a>
@@ -999,26 +996,26 @@ export function AuthView({
         </div>
       </section>
 
-      {/* Deep Obsidian Accountability & Department Alignment Grid */}
-      <section id="departments" className="relative bg-[#0B0B14] text-white py-20 px-5 sm:px-8 overflow-hidden">
+      {/* Deep Obsidian Accountability Section */}
+      <section id="accountability" className="relative bg-[#0B0B14] text-white py-20 px-5 sm:px-8 overflow-hidden">
         <div
           className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[640px] h-[260px] rounded-full bg-indigo-600/15 blur-[120px]"
           aria-hidden="true"
         />
 
-        <div id="accountability" className="relative z-10 max-w-[1280px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-          <div className="lg:col-span-5 space-y-5">
+        <div className="relative z-10 max-w-[1280px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+          <div className="lg:col-span-6 space-y-5">
             <div className="text-xs font-semibold uppercase tracking-wider text-indigo-300">
               Hospital-Wide Visibility
             </div>
             <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-white leading-tight text-balance">
               Clear accountability{' '}
               <span className="bg-gradient-to-r from-[#818CF8] via-[#C084FC] to-[#FB923C] bg-clip-text text-transparent">
-                across every department
+                for every IT asset
               </span>
             </h2>
             <p className="text-sm text-slate-300 leading-relaxed">
-              Eliminate paper logbooks and unverified handoffs. Track exactly who holds each asset, when it is due back, and its maintenance history across clinical and administrative units.
+              Eliminate paper logbooks and unverified handoffs. Track exactly who holds each asset, when it is due back, and its full inspection history.
             </p>
             <div className="pt-2 flex flex-wrap items-center gap-3">
               <button
@@ -1039,25 +1036,20 @@ export function AuthView({
             </div>
           </div>
 
-          <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-3.5">
+          <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             {[
-              { code: 'IT', name: 'Information Technology', detail: 'Inventory & Desk Control' },
-              { code: 'OPD', name: 'Outpatient Department', detail: 'Triage & Clinic Workstations' },
-              { code: 'MAT', name: 'Maternity & Obstetrics', detail: 'Ward & Records Terminals' },
-              { code: 'SURG', name: 'Surgery & Theatre', detail: 'Theatre Support Devices' },
-              { code: 'LAB', name: 'Clinical Laboratory', detail: 'Diagnostics & Printers' },
-              { code: 'RAD', name: 'Radiology & Imaging', detail: 'Reporting & Display Gear' },
-              { code: 'PED', name: 'Pediatrics Ward', detail: 'Ward Tablets & Laptops' },
-              { code: 'PHARM', name: 'Hospital Pharmacy', detail: 'Dispensary Scanners & PCs' },
-              { code: 'ER', name: 'Emergency & Casualty', detail: '24/7 Duty Equipment' },
-            ].map((dept) => (
+              { code: '01', name: 'Live Asset Availability', detail: 'Instant visibility into available, reserved, and issued units.' },
+              { code: '02', name: 'Timed Reservations', detail: 'Approved requests hold designated asset-coded equipment for pickup.' },
+              { code: '03', name: 'Due-Date Tracking', detail: 'Automatic overdue alerts keep borrowed gear returning on schedule.' },
+              { code: '04', name: 'Verified Returns', detail: 'Desk inspection records equipment condition on every return.' },
+            ].map((item) => (
               <div
-                key={dept.code}
-                className="rounded-xl bg-white/[0.04] border border-white/10 p-4 hover:border-indigo-400/40 transition-colors"
+                key={item.code}
+                className="rounded-xl bg-white/[0.04] border border-white/10 p-5 hover:border-indigo-400/40 transition-colors"
               >
-                <div className="font-mono text-[11px] font-semibold text-indigo-300">{dept.code}</div>
-                <div className="mt-1.5 text-sm font-semibold text-white">{dept.name}</div>
-                <div className="mt-1 text-xs text-slate-400">{dept.detail}</div>
+                <div className="font-mono text-[11px] font-semibold text-indigo-300">{item.code}</div>
+                <div className="mt-1.5 text-sm font-semibold text-white">{item.name}</div>
+                <div className="mt-1 text-xs text-slate-400 leading-relaxed">{item.detail}</div>
               </div>
             ))}
           </div>
