@@ -118,8 +118,8 @@ router.post('/setup-admin', (req, res) => {
   const trimmedTitle = String(job_title).trim();
   const trimmedPhone = String(telephone).trim();
 
-  if (!/^[a-z0-9._-]{3,50}$/.test(trimmedUsername)) {
-    res.status(400).json({ error: 'Username must be 3–50 characters (letters, numbers, dot, underscore, hyphen).' });
+  if (!trimmedUsername) {
+    res.status(400).json({ error: 'Username is required.' });
     return;
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {

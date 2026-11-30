@@ -273,8 +273,8 @@ router.post('/staff', (req: AuthenticatedRequest, res) => {
   const cleanUsername = String(username).trim().toLowerCase();
   const cleanRole = role === 'ADMIN' ? 'ADMIN' : 'STAFF';
 
-  if (!/^[a-z0-9._-]{3,50}$/.test(cleanUsername)) {
-    res.status(400).json({ error: 'Username must be 3–50 characters (letters, numbers, dot, underscore, hyphen).' });
+  if (!cleanUsername) {
+    res.status(400).json({ error: 'Username is required.' });
     return;
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
