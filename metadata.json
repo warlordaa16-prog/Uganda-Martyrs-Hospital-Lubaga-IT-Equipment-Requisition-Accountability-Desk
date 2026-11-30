@@ -1,0 +1,6 @@
+{
+  "name": "Lubaga Hospital IT Equipment Desk",
+  "description": "IT Equipment Requisition, Reservation, Issuance, Biometric Auth & Accountability Management System for Uganda Martyrs' Hospital Lubaga.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

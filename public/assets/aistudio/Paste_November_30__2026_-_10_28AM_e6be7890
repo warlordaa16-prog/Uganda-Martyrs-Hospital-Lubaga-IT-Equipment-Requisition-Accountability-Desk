@@ -1,0 +1,1016 @@
+PROJECT: LUBAGA HOSPITAL IT EQUIPMENT DESK
+
+IT Equipment Requisition, Reservation, Issuance and Accountability Management System
+
+1. YOUR ROLE
+
+Act as a senior full-stack software engineer, database architect, UI/UX designer and systems analyst.
+
+Your task is to design and develop a complete, functional, secure and responsive web-based IT Equipment Management System for Uganda Martyrs' Hospital Lubaga, specifically for its Information Technology Department.
+
+Do not build merely a static website or dashboard prototype. Build a complete application with working frontend interfaces, backend processing, database integration, authentication, business logic, validations, reporting and notifications.
+
+Every button, form, menu, dashboard card and administrative operation must perform its intended function.
+
+The system must be designed for actual use within a hospital environment.
+
+2. PROJECT OBJECTIVE
+
+The IT Department owns various equipment that hospital staff occasionally borrow for official duties.
+
+Currently, the department needs a centralized digital system that enables staff to request equipment and allows IT personnel to manage approvals, reservations, physical issuance, returns and inventory accountability.
+
+The system must always provide accurate information about:
+
+- Equipment owned by the IT Department.
+- Equipment currently available.
+- Equipment reserved for approved requisitions.
+- Equipment currently borrowed.
+- Staff members currently holding equipment.
+- Expected return dates.
+- Actual equipment return dates.
+- Equipment condition and maintenance status.
+- Complete equipment borrowing history.
+
+The primary objective is to eliminate manual equipment borrowing records and establish a reliable digital accountability system.
+
+3. TECHNOLOGY STACK
+
+Build the application using:
+
+Frontend:
+
+- HTML5
+- CSS3
+- JavaScript
+- Bootstrap 5
+- Responsive design
+
+Backend:
+
+- PHP 8+
+- PHP sessions
+- Object-oriented and modular PHP architecture where appropriate
+
+Database:
+
+- MySQL or MariaDB
+- InnoDB
+- Foreign keys
+- Relational database structure
+
+Development environment:
+
+- WAMP Server
+- phpMyAdmin
+- Localhost deployment
+
+Additional:
+
+- SMTP email integration
+- CSV and Excel-compatible exports
+- Font Awesome or Lucide icons
+- Chart.js for dashboard analytics
+
+IMPORTANT:
+The primary application must use PHP and MySQL. Do not replace the backend with Firebase, Supabase, Node.js, or browser-only local storage.
+
+Do not simulate database operations using hardcoded JavaScript arrays.
+
+4. USER ROLES AND PERMISSIONS
+
+The application must have two principal user roles.
+
+A. IT ADMINISTRATOR
+
+The administrator manages the entire application.
+
+The administrator must be able to:
+
+1. Log into the administrative dashboard.
+2. Create staff accounts.
+3. Edit staff information.
+4. Activate and deactivate accounts.
+5. Reset staff passwords.
+6. Register hospital departments.
+7. Create equipment categories.
+8. Add equipment to inventory.
+9. Generate unique equipment asset codes.
+10. Edit equipment records.
+11. View all equipment.
+12. View all requisitions.
+13. Approve requisitions.
+14. Reject requisitions and provide reasons.
+15. Reserve approved equipment.
+16. Record physical equipment issuance.
+17. Record equipment returns.
+18. Assess returned equipment condition.
+19. Monitor outstanding equipment.
+20. Identify overdue equipment.
+21. View borrowing history.
+22. Generate reports.
+23. Export reports to CSV or Excel-compatible formats.
+24. View system notifications.
+25. View audit logs.
+26. Manage application settings.
+
+Only the authorized IT administrator can approve requisitions and confirm physical equipment returns.
+
+B. HOSPITAL STAFF
+
+Staff members cannot create their own accounts.
+
+The IT administrator must first create their accounts.
+
+Staff should be able to:
+
+1. Log into the application.
+2. View their dashboard.
+3. Browse available IT equipment.
+4. Search for equipment.
+5. View equipment details and availability.
+6. Submit equipment requisitions.
+7. Provide the purpose of borrowing.
+8. Select required dates.
+9. Specify expected return dates.
+10. View their requisition history.
+11. Track approval status.
+12. View approved reservations.
+13. View equipment currently borrowed by them.
+14. Receive approval and return notifications.
+15. View expected return dates.
+16. View overdue borrowing records.
+17. View their personal borrowing history.
+18. Update permitted profile information.
+19. Change their passwords.
+
+Staff must never be able to approve requests, issue equipment, confirm returns, edit inventory or access another staff member's private borrowing history.
+
+5. AUTHENTICATION AND ACCOUNT MANAGEMENT
+
+Implement a secure authentication system.
+
+The administrator must create staff accounts using:
+
+- Staff number
+- Full name
+- Department
+- Job title
+- Email address
+- Telephone number
+- Username
+- Temporary password
+
+The system should:
+
+- Hash passwords using PHP password_hash().
+- Authenticate passwords using password_verify().
+- Support secure session management.
+- Implement role-based access control.
+- Support password changes.
+- Require a password change on first login.
+- Prevent duplicate usernames and email addresses.
+- Support account activation and deactivation.
+- Prevent inactive accounts from logging in.
+- Provide secure logout functionality.
+- Implement login attempt restrictions.
+- Use CSRF tokens for sensitive forms.
+
+Do not store plain-text passwords.
+
+6. EQUIPMENT INVENTORY MANAGEMENT
+
+The administrator must be able to add unlimited equipment categories and equipment records.
+
+Initial equipment includes:
+
+- Laptops
+- Projectors
+- Speakers
+- TV cables
+- HDMI cables
+- VGA cables
+- Extension cables
+- Monitors
+- Keyboards
+- Computer mice
+- Network devices
+- Other IT accessories
+
+The administrator must be able to add additional equipment without modifying the source code.
+
+Every physical equipment unit should have a unique asset identifier.
+
+Examples:
+
+LAP-001
+LAP-002
+PROJ-001
+SPK-001
+TVC-001
+HDMI-001
+
+Each equipment record should support:
+
+- Equipment name
+- Category
+- Asset code
+- Brand
+- Model
+- Serial number
+- Description
+- Acquisition date
+- Physical condition
+- Current location
+- Availability status
+
+Support individual equipment tracking.
+
+For example, if the department owns five laptops of the same model, the application must distinguish each physical laptop.
+
+For cables and other accessories, allow the administrator to register individual units and issue multiple units in a single requisition.
+
+7. EQUIPMENT STATUS MANAGEMENT
+
+Implement the following equipment statuses:
+
+AVAILABLE:
+The item is physically in IT custody and ready for borrowing.
+
+RESERVED:
+The item has been allocated to an approved requisition but has not yet been issued.
+
+BORROWED:
+The item has physically been issued to a staff member.
+
+UNDER_MAINTENANCE:
+The item is undergoing maintenance.
+
+DAMAGED:
+The item is not fit for normal use.
+
+RETIRED:
+The item has been removed from active inventory.
+
+LOST:
+The item has been reported missing.
+
+Do not confuse equipment status with requisition status.
+
+8. REQUISITION MODULE
+
+Create a professional equipment requisition form.
+
+Automatically populate the logged-in staff member's details.
+
+The form should contain:
+
+- Requisition number (automatically generated).
+- Staff name.
+- Staff number.
+- Department.
+- Equipment category.
+- Equipment name.
+- Quantity requested.
+- Purpose of requisition.
+- Required date.
+- Expected return date.
+- Additional notes.
+- Submission timestamp.
+
+Validate all inputs.
+
+The system must not allow:
+
+- Empty mandatory fields.
+- Zero or negative quantities.
+- Invalid dates.
+- Expected return dates earlier than the required date.
+- Requests for equipment that cannot be allocated.
+
+After successful submission:
+
+1. Save the requisition.
+2. Assign a unique requisition number.
+3. Set status to PENDING.
+4. Notify the IT administrator through the dashboard.
+5. Send an email notification when email integration is configured.
+
+9. EQUIPMENT AVAILABILITY AND RESERVATION ENGINE
+
+THIS IS THE MOST IMPORTANT PART OF THE APPLICATION.
+
+Develop a reliable equipment availability engine.
+
+Before accepting a requisition, check:
+
+1. Whether the requested equipment exists.
+2. Whether enough physical units are available.
+3. Whether any units are already reserved.
+4. Whether any units are currently borrowed.
+5. Whether any units are damaged or under maintenance.
+6. Whether the requested quantity can be fulfilled.
+
+Use the database as the authoritative source of equipment availability.
+
+Never rely exclusively on frontend JavaScript to determine availability.
+
+Required reservation logic
+
+When a staff member submits a request:
+
+- Check current availability.
+- If unavailable, display a clear message.
+- If available, save the request as PENDING.
+
+When the IT administrator approves:
+
+- Recheck availability.
+- Allocate specific physical equipment units.
+- Create reservation records.
+- Change allocated equipment status to RESERVED.
+- Change requisition status to APPROVED.
+- Record the approving administrator.
+- Set a reservation collection deadline.
+
+Reservation deadline:
+Use a configurable default of 24 hours after approval.
+
+Allow the administrator to extend the reservation.
+
+If the reservation expires without issuance, automatically release the equipment and update its status to AVAILABLE, provided there is no other active reservation or outstanding issuance.
+
+Critical concurrency protection
+
+Prevent two staff members from obtaining reservations for the same physical equipment unit.
+
+Use MySQL transactions, row-level locking with SELECT FOR UPDATE and appropriate database constraints.
+
+If two users request the same last available laptop simultaneously, only one reservation must succeed.
+
+Unavailability message
+
+When equipment is unavailable, display:
+
+"THIS EQUIPMENT IS CURRENTLY UNAVAILABLE.
+
+The requested item is currently reserved, borrowed, under maintenance or otherwise not ready for use.
+
+Please check its availability again later or contact the IT Department."
+
+Where permitted, display the expected return date.
+
+10. REQUISITION APPROVAL MODULE
+
+The IT administrator must have a dedicated requisition management interface.
+
+Display:
+
+- Requisition number
+- Staff name
+- Department
+- Equipment requested
+- Quantity
+- Purpose
+- Request date
+- Required date
+- Expected return date
+- Current status
+
+Provide:
+
+- View details
+- Approve
+- Reject
+- Rejection reason
+
+Only the authorized administrator can approve or reject requests.
+
+When approving:
+
+1. Lock the requisition.
+2. Verify it is still PENDING.
+3. Check availability again.
+4. Allocate the requested equipment units.
+5. Create reservations.
+6. Update equipment status.
+7. Record approval details.
+8. Create notifications.
+
+Perform these operations within a database transaction.
+
+If the transaction fails, roll back all changes.
+
+When rejecting:
+
+- Require a rejection reason.
+- Update requisition status to REJECTED.
+- Record administrator and timestamp.
+- Notify the staff member.
+- Leave equipment availability unchanged.
+
+11. EQUIPMENT ISSUANCE MODULE
+
+Approval is not the same as physical issuance.
+
+Build a separate issuance process.
+
+Only IT personnel can record physical equipment handover.
+
+The administrator opens an approved requisition and selects ISSUE EQUIPMENT.
+
+Before issuing, verify:
+
+- The requisition is approved.
+- The reservation is active.
+- The reservation has not expired.
+- The equipment has not already been issued.
+
+Record:
+
+- Equipment asset code
+- Staff recipient
+- Issuing IT officer
+- Actual issuance date
+- Actual issuance time
+- Condition at issuance
+- Accessories handed over
+- Remarks
+
+After successful issuance:
+
+- Create an issuance record.
+- Change reservation status to ISSUED.
+- Change equipment status to BORROWED.
+- Notify the staff member.
+
+12. EQUIPMENT RETURN MODULE
+
+Only the IT administrator can confirm physical equipment returns.
+
+Build a dedicated equipment return interface.
+
+The administrator must be able to identify outstanding equipment by:
+
+- Asset code
+- Equipment name
+- Borrower's name
+- Department
+- Requisition number
+
+When recording a return, capture:
+
+- Equipment asset code
+- Original issuance reference
+- Staff member returning the equipment
+- Date and time received
+- Receiving IT officer
+- Condition on return
+- Missing accessories
+- Damage description
+- Additional remarks
+
+Return rules:
+
+If returned in good or fair condition:
+
+- Record the return.
+- Change equipment status to AVAILABLE.
+
+If damaged:
+
+- Record the return.
+- Change equipment status to DAMAGED.
+
+If maintenance is required:
+
+- Record the return.
+- Change equipment status to UNDER_MAINTENANCE.
+
+Update the requisition status once all associated equipment units have been returned.
+
+Prevent duplicate return records.
+
+Maintain the complete borrowing and return history.
+
+13. OVERDUE EQUIPMENT MANAGEMENT
+
+Automatically identify equipment whose expected return date has passed.
+
+An item is overdue when:
+
+- It has an active issuance.
+- No return has been recorded.
+- Its expected return date is earlier than the current date.
+
+Display overdue records prominently on the administrator dashboard.
+
+Show:
+
+- Equipment name
+- Asset code
+- Borrower's name
+- Department
+- Issuance date
+- Expected return date
+- Number of days overdue
+
+Notify the administrator and staff member.
+
+Never automatically change overdue equipment to AVAILABLE.
+
+It remains BORROWED until physically returned and confirmed by IT personnel.
+
+14. NOTIFICATION SYSTEM
+
+Implement in-system dashboard notifications and email notifications.
+
+Notification events include:
+
+- New requisition submitted.
+- Requisition approved.
+- Requisition rejected.
+- Equipment reserved.
+- Equipment issued.
+- Reservation expiring.
+- Return date approaching.
+- Equipment overdue.
+- Equipment returned.
+- Equipment marked damaged.
+
+Create a notifications table.
+
+Allow users to:
+
+- View notifications.
+- Mark notifications as read.
+- View notification timestamps.
+
+Email requirements:
+
+- Use SMTP.
+- Keep email credentials in environment configuration, not source code.
+- Support HTML email templates.
+- Log email delivery status.
+- Allow retrying failed notifications.
+- Do not let email delivery failure reverse an already successful equipment transaction.
+
+If SMTP settings are unavailable during local development, dashboard notifications must still work.
+
+15. DATABASE ARCHITECTURE
+
+Create a properly normalized MySQL database named:
+
+lubaga_it_equipment
+
+Use InnoDB and foreign keys.
+
+Create the following tables:
+
+1. departments
+2. users
+3. equipment_categories
+4. equipment
+5. equipment_units
+6. requisitions
+7. requisition_items
+8. reservations
+9. issuances
+10. returns
+11. notifications
+12. audit_logs
+
+Implement:
+
+- Primary keys.
+- Foreign keys.
+- Unique constraints.
+- Indexes.
+- Data validation.
+- Transaction-safe business operations.
+
+Equipment units must have unique asset codes.
+
+Prevent multiple active reservations for the same equipment unit.
+
+Prevent multiple outstanding issuances for the same equipment unit.
+
+Preserve historical borrowing and return records.
+
+Do not permanently delete transaction history.
+
+Provide a complete database/schema.sql file that can be imported using phpMyAdmin.
+
+Provide a secure installation process and administrator account initialization procedure.
+
+Do not hardcode a production administrator password in the SQL file.
+
+16. ADMINISTRATOR DASHBOARD
+
+Create a professional dashboard with the following summary cards:
+
+- Total equipment units.
+- Available equipment.
+- Reserved equipment.
+- Borrowed equipment.
+- Overdue equipment.
+- Equipment under maintenance.
+- Pending requisitions.
+
+Dashboard navigation:
+
+- Dashboard
+- Staff Management
+- Departments
+- Equipment Inventory
+- Equipment Categories
+- Requisitions
+- Reservations
+- Equipment Issuance
+- Equipment Returns
+- Borrowed Equipment
+- Overdue Equipment
+- Reports and Analytics
+- Notifications
+- Audit Logs
+- Settings
+- Logout
+
+Add charts displaying:
+
+- Equipment availability distribution.
+- Equipment borrowing trends.
+- Most frequently borrowed equipment.
+- Department borrowing statistics.
+- Outstanding and overdue equipment.
+
+Use actual MySQL data for every statistic and chart.
+
+17. STAFF DASHBOARD
+
+Create a separate staff dashboard.
+
+Display:
+
+- My pending requisitions.
+- My approved reservations.
+- My currently borrowed equipment.
+- My overdue equipment.
+- Recent notifications.
+
+Navigation:
+
+- Dashboard
+- Available Equipment
+- Request Equipment
+- My Requisitions
+- My Reservations
+- My Borrowed Equipment
+- Borrowing History
+- Notifications
+- My Profile
+- Change Password
+- Logout
+
+Staff should only access information belonging to their own account.
+
+18. REPORTING MODULE
+
+Build an administrative reporting module.
+
+Support reports for:
+
+1. Complete equipment inventory.
+2. Available equipment.
+3. Reserved equipment.
+4. Currently borrowed equipment.
+5. Overdue equipment.
+6. Equipment borrowing history.
+7. Staff borrowing history.
+8. Department equipment utilization.
+9. Damaged equipment.
+10. Equipment maintenance records.
+11. Requisition approval and rejection statistics.
+
+Allow filtering by:
+
+- Date range
+- Department
+- Staff member
+- Equipment category
+- Equipment
+- Asset code
+- Equipment status
+
+Allow CSV and Excel-compatible exports.
+
+19. AUDIT AND ACCOUNTABILITY
+
+Maintain an audit log of important administrative activities.
+
+Record:
+
+- User ID
+- Action
+- Entity type
+- Entity ID
+- Description
+- Date and time
+- IP address where available
+
+Log:
+
+- Account creation.
+- Account modification.
+- Equipment registration.
+- Equipment status changes.
+- Requisition approvals.
+- Requisition rejections.
+- Issuance.
+- Returns.
+- Inventory adjustments.
+- Account deactivation.
+
+Audit records should be protected from ordinary users and must not be editable through the normal application interface.
+
+20. UI/UX DESIGN REQUIREMENTS
+
+Design a modern, professional hospital IT management application.
+
+The visual design should communicate reliability, accountability, simplicity and professionalism.
+
+Use:
+
+- Navy blue as the primary colour.
+- White and light grey backgrounds.
+- Subtle green for available/success statuses.
+- Orange for pending and reserved statuses.
+- Red for overdue, rejected and damaged statuses.
+- Clear typography.
+- Professional dashboard cards.
+- Consistent icons.
+- Responsive tables.
+- Clean navigation.
+- Confirmation dialogs for sensitive operations.
+- Search, filtering and pagination.
+
+Avoid excessive gradients, excessive animations and cluttered layouts.
+
+The system must work on:
+
+- Desktop computers.
+- Laptops.
+- Tablets.
+- Android smartphones.
+
+Design for hospital staff who may not have advanced computer skills.
+
+Prioritize usability.
+
+21. SECURITY REQUIREMENTS
+
+Implement:
+
+- Secure password hashing.
+- Prepared SQL statements using PDO or MySQLi.
+- CSRF protection.
+- Server-side validation.
+- Output escaping.
+- Secure session cookies.
+- Role-based access checks.
+- Login rate limiting.
+- Protection against SQL injection.
+- Protection against cross-site scripting.
+- Protection against unauthorized direct URL access.
+- Secure error handling.
+- Audit logging.
+- Database backup support.
+
+Do not expose sensitive staff information to unauthorized users.
+
+22. APPLICATION STRUCTURE
+
+Organize the project using a modular PHP folder structure.
+
+Suggested structure:
+
+lubaga-it-equipment/
+
+config/
+
+- database.php
+- app.php
+- mail.php
+
+includes/
+
+- auth.php
+- permissions.php
+- functions.php
+- header.php
+- sidebar.php
+- footer.php
+
+admin/
+
+- dashboard.php
+- staff/
+- equipment/
+- categories/
+- requisitions/
+- reservations/
+- issuance/
+- returns/
+- reports/
+- audit/
+
+staff/
+
+- dashboard.php
+- requisition.php
+- available-equipment.php
+- my-requests.php
+- reservations.php
+- borrowed-items.php
+- history.php
+- profile.php
+
+notifications/
+
+- index.php
+- mark-read.php
+
+assets/
+
+- css/
+- js/
+- images/
+
+database/
+
+- schema.sql
+
+index.php
+login.php
+logout.php
+README.md
+
+You may improve this architecture where necessary, but maintain clear separation of concerns.
+
+23. TESTING REQUIREMENTS
+
+Test all major functions.
+
+Mandatory scenarios:
+
+TEST 1:
+Administrator creates a staff account. Staff logs in successfully.
+
+TEST 2:
+Staff requests an available laptop. Requisition is saved as PENDING.
+
+TEST 3:
+Administrator approves the requisition. Laptop becomes RESERVED.
+
+TEST 4:
+Another staff member requests the same laptop. The system blocks the request and displays an unavailability message.
+
+TEST 5:
+IT administrator issues the laptop. Equipment becomes BORROWED.
+
+TEST 6:
+Staff member attempts to confirm their own return. The system denies the operation.
+
+TEST 7:
+IT administrator records the physical return. Equipment becomes AVAILABLE if in good condition.
+
+TEST 8:
+Equipment is returned damaged. The system records the damage and changes the equipment status.
+
+TEST 9:
+Expected return date passes. System identifies the equipment as overdue.
+
+TEST 10:
+Administrator generates and downloads an inventory report.
+
+TEST 11:
+Staff member attempts to access another staff member's borrowing history. Access is denied.
+
+TEST 12:
+Two staff members simultaneously attempt to reserve the last available equipment unit. Only one reservation succeeds.
+
+24. DEVELOPMENT DELIVERABLES
+
+Produce a complete application containing:
+
+1. Full frontend source code.
+2. Full PHP backend.
+3. MySQL database schema.
+4. Authentication system.
+5. Staff management.
+6. Equipment inventory.
+7. Requisition management.
+8. Availability and reservation engine.
+9. Approval management.
+10. Physical issuance management.
+11. Return management.
+12. Notification system.
+13. Overdue equipment tracking.
+14. Reporting module.
+15. Audit logging.
+16. Responsive UI.
+17. README installation guide.
+18. Database setup instructions.
+19. Administrator initialization instructions.
+20. Testing instructions.
+
+The application must be deployable in a local WAMP environment.
+
+25. IMPORTANT DEVELOPMENT INSTRUCTIONS
+
+Follow these instructions throughout development:
+
+1. Do not produce a static UI-only prototype.
+2. Do not use fake database records as permanent application data.
+3. Do not leave buttons without working functionality.
+4. Do not leave forms without backend processing.
+5. Do not bypass the database for critical business operations.
+6. Do not allow staff to approve their own requisitions.
+7. Do not allow equipment to be issued without an approved active reservation.
+8. Do not allow equipment to become available before IT confirms its physical return.
+9. Do not allow duplicate reservations.
+10. Do not overwrite historical borrowing records.
+11. Do not expose administrator functionality to staff.
+12. Do not silently ignore errors.
+13. Do not claim a feature is implemented unless it is actually functional.
+14. Use real database queries for dashboard statistics.
+15. Ensure the system can accept additional equipment categories and equipment records dynamically.
+
+26. IMPLEMENTATION APPROACH
+
+Develop the application in progressive, testable milestones.
+
+MILESTONE 1:
+Project structure, database connection and authentication.
+
+MILESTONE 2:
+Administrator dashboard, staff accounts and departments.
+
+MILESTONE 3:
+Equipment inventory and asset identification.
+
+MILESTONE 4:
+Staff dashboard and requisition submission.
+
+MILESTONE 5:
+Availability checking, approval and reservation.
+
+MILESTONE 6:
+Equipment issuance and physical return.
+
+MILESTONE 7:
+Dashboard and email notifications.
+
+MILESTONE 8:
+Reports, analytics and audit logs.
+
+MILESTONE 9:
+Security testing, bug fixing and deployment preparation.
+
+At the end of each milestone:
+
+- List the files created.
+- Explain the functionality implemented.
+- Identify database changes.
+- Run relevant tests.
+- Identify incomplete functionality.
+- Fix errors before proceeding.
+
+If the development environment does not support direct PHP/MySQL execution, generate the complete source files and database scripts with clear instructions for running them in WAMP.
+
+Do not substitute a different backend simply because the preview environment cannot execute PHP.
+
+27. FINAL EXPECTATION
+
+Deliver a professional, fully functional Lubaga Hospital IT Equipment Requisition and Accountability Management System.
+
+The most important requirement is that the application accurately controls the complete equipment lifecycle:
+
+STAFF ACCOUNT CREATION
+→ LOGIN
+→ EQUIPMENT REQUISITION
+→ AVAILABILITY CHECK
+→ IT APPROVAL
+→ EQUIPMENT RESERVATION
+→ PHYSICAL ISSUANCE
+→ BORROWING TRACKING
+→ PHYSICAL RETURN
+→ IT CONDITION ASSESSMENT
+→ INVENTORY STATUS UPDATE
+→ REPORTING AND AUDIT.
+
+The application must always be able to establish who has borrowed an item, when it was issued, when it is expected back, whether it has been returned and whether it is available for another staff member.
+
+Begin by designing the database and application architecture, then implement MILESTONE 1.
+
+Do not attempt to skip the foundation or generate an incomplete all-in-one prototype. Build a maintainable application with working backend logic and real database integration.

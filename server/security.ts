@@ -1,0 +1,207 @@
+import crypto from 'crypto';
+import type { NextFunction, Request, Response } from 'express';
+import { db } from './db.ts';
+
+export interface AuthUser {
+  id: number;
+  staff_number: string;
+  full_name: string;
+  department_id: number;
+  department_name: string;
+  department_code: string;
+  job_title: string;
+  email: string;
+  telephone: string;
+  username: string;
+  role: 'ADMIN' | 'STAFF';
+  is_active: number;
+  must_change_password: number;
+}
+
+export interface AuthenticatedRequest extends Request {
+  user?: AuthUser;
+  sessionTokenHash?: string;
+}
+
+export function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `scrypt:${salt}:${derived}`;
+}
+
+export function verifyPassword(password: string, storedHash: string): boolean {
+  const parts = storedHash.split(':');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') {
+    return false;
+  }
+  const [, salt, hexDigest] = parts;
+  const derived = crypto.scryptSync(password, salt, 64);
+  const expected = Buffer.from(hexDigest, 'hex');
+  if (derived.length !== expected.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(derived, expected);
+}
+
+export function hashSessionToken(rawToken: string): string {
+  return crypto.createHash('sha256').update(rawToken).digest('hex');
+}
+
+export function createSession(userId: number, ipAddress: string, userAgent: string): { token: string; expiresAt: string } {
+  const rawToken = crypto.randomBytes(32).toString('base64url');
+  const tokenHash = hashSessionToken(rawToken);
+  const expiresDate = new Date(Date.now() + 12 * 60 * 60 * 1000);
+  const expiresAt = expiresDate.toISOString();
+
+  db.prepare(`
+    INSERT INTO sessions (token_hash, user_id, ip_address, user_agent, expires_at)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(tokenHash, userId, ipAddress, userAgent.slice(0, 250), expiresAt);
+
+  return { token: rawToken, expiresAt };
+}
+
+export function getClientIp(req: Request): string {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.trim().length > 0) {
+    return fwd.split(',')[0].trim().slice(0, 64);
+  }
+  return (req.ip || req.socket?.remoteAddress || 'unknown').slice(0, 64);
+}
+
+export function logAudit(params: {
+  userId: number | null;
+  action: string;
+  entityType: string;
+  entityId?: string | number | null;
+  description: string;
+  ipAddress?: string;
+}): void {
+  db.prepare(`
+    INSERT INTO audit_logs (user_id, action, entity_type, entity_id, description, ip_address)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(
+    params.userId,
+    params.action,
+    params.entityType,
+    params.entityId != null ? String(params.entityId) : '',
+    params.description,
+    params.ipAddress || ''
+  );
+}
+
+const ipAttemptWindows = new Map<string, { count: number; resetAt: number }>();
+
+export function checkIpRateLimit(ip: string, maxAttempts = 20, windowMs = 15 * 60 * 1000): boolean {
+  const now = Date.now();
+  const entry = ipAttemptWindows.get(ip);
+  if (!entry || entry.resetAt <= now) {
+    ipAttemptWindows.set(ip, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (entry.count >= maxAttempts) {
+    return false;
+  }
+  entry.count += 1;
+  return true;
+}
+
+export function clearIpRateLimit(ip: string): void {
+  ipAttemptWindows.delete(ip);
+}
+
+export function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'Authentication required. Please sign in.' });
+    return;
+  }
+  const rawToken = authHeader.slice(7).trim();
+  if (!rawToken) {
+    res.status(401).json({ error: 'Invalid authentication token.' });
+    return;
+  }
+  const tokenHash = hashSessionToken(rawToken);
+  const row = db.prepare(`
+    SELECT s.token_hash, s.expires_at, s.revoked_at,
+           u.id, u.staff_number, u.full_name, u.department_id, d.name AS department_name, d.code AS department_code,
+           u.job_title, u.email, u.telephone, u.username, u.role, u.is_active, u.must_change_password
+    FROM sessions s
+    JOIN users u ON u.id = s.user_id
+    JOIN departments d ON d.id = u.department_id
+    WHERE s.token_hash = ?
+  `).get(tokenHash) as (AuthUser & { token_hash: string; expires_at: string; revoked_at: string | null }) | undefined;
+
+  if (!row || row.revoked_at !== null) {
+    res.status(401).json({ error: 'Session expired or signed out. Please sign in again.' });
+    return;
+  }
+  if (new Date(row.expires_at).getTime() <= Date.now()) {
+    res.status(401).json({ error: 'Session has expired. Please sign in again.' });
+    return;
+  }
+  if (row.is_active !== 1) {
+    res.status(403).json({ error: 'Account has been deactivated. Contact the IT Administrator.' });
+    return;
+  }
+
+  req.user = {
+    id: row.id,
+    staff_number: row.staff_number,
+    full_name: row.full_name,
+    department_id: row.department_id,
+    department_name: row.department_name,
+    department_code: row.department_code,
+    job_title: row.job_title,
+    email: row.email,
+    telephone: row.telephone,
+    username: row.username,
+    role: row.role,
+    is_active: row.is_active,
+    must_change_password: row.must_change_password,
+  };
+  req.sessionTokenHash = tokenHash;
+  next();
+}
+
+export function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+  if (!req.user) {
+    res.status(401).json({ error: 'Authentication required.' });
+    return;
+  }
+  if (req.user.role !== 'ADMIN') {
+    res.status(403).json({ error: 'Access denied. IT Administrator privileges are required.' });
+    return;
+  }
+  next();
+}
+
+export function validatePasswordStrength(password: string): string | null {
+  if (typeof password !== 'string' || password.length < 8) {
+    return 'Password must be at least 8 characters long.';
+  }
+  if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)) {
+    return 'Password must include uppercase, lowercase, and numeric characters.';
+  }
+  return null;
+}
+
+const stepUpTokens = new Map<string, { userId: number; expiresAt: number }>();
+
+export function issueStepUpToken(userId: number): string {
+  const token = crypto.randomBytes(24).toString('base64url');
+  stepUpTokens.set(token, { userId, expiresAt: Date.now() + 5 * 60 * 1000 });
+  return token;
+}
+
+export function verifyStepUpToken(token: string | undefined, userId: number): boolean {
+  if (!token) return false;
+  const entry = stepUpTokens.get(token);
+  if (!entry) return false;
+  if (entry.userId !== userId || entry.expiresAt <= Date.now()) {
+    stepUpTokens.delete(token);
+    return false;
+  }
+  stepUpTokens.delete(token);
+  return true;
+}

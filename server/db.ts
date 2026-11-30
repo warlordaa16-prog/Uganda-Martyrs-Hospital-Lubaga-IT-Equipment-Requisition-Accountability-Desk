@@ -1,0 +1,506 @@
+import Database from 'better-sqlite3';
+import fs from 'fs';
+import path from 'path';
+
+const defaultDbPath = path.resolve(process.cwd(), 'data', 'lubaga_it_equipment.db');
+const dbPath = process.env.DB_PATH ? path.resolve(process.cwd(), process.env.DB_PATH) : defaultDbPath;
+
+fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+
+export const db = new Database(dbPath);
+
+db.pragma('foreign_keys = ON');
+db.pragma('journal_mode = WAL');
+db.pragma('busy_timeout = 5000');
+
+export function initDatabase(): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS departments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE,
+      code TEXT NOT NULL UNIQUE,
+      head_of_department TEXT NOT NULL DEFAULT '',
+      location TEXT NOT NULL DEFAULT '',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      staff_number TEXT NOT NULL UNIQUE,
+      full_name TEXT NOT NULL,
+      department_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE RESTRICT,
+      job_title TEXT NOT NULL,
+      email TEXT NOT NULL UNIQUE,
+      telephone TEXT NOT NULL,
+      username TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('ADMIN', 'STAFF')),
+      is_active INTEGER NOT NULL DEFAULT 1,
+      must_change_password INTEGER NOT NULL DEFAULT 0,
+      failed_login_attempts INTEGER NOT NULL DEFAULT 0,
+      locked_until TEXT,
+      last_login_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS sessions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      token_hash TEXT NOT NULL UNIQUE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      ip_address TEXT NOT NULL DEFAULT '',
+      user_agent TEXT NOT NULL DEFAULT '',
+      expires_at TEXT NOT NULL,
+      revoked_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS webauthn_credentials (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      credential_id TEXT NOT NULL UNIQUE,
+      public_key TEXT NOT NULL,
+      counter INTEGER NOT NULL DEFAULT 0,
+      device_type TEXT NOT NULL DEFAULT 'singleDevice',
+      backed_up INTEGER NOT NULL DEFAULT 0,
+      transports TEXT NOT NULL DEFAULT '[]',
+      label TEXT NOT NULL DEFAULT 'Biometric Passkey',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      last_used_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS auth_challenges (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      challenge TEXT NOT NULL UNIQUE,
+      user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+      type TEXT NOT NULL CHECK (type IN ('register', 'authenticate', 'stepup')),
+      rp_id TEXT NOT NULL,
+      origin TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS equipment_categories (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE,
+      code_prefix TEXT NOT NULL UNIQUE,
+      description TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS equipment (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      category_id INTEGER NOT NULL REFERENCES equipment_categories(id) ON DELETE RESTRICT,
+      name TEXT NOT NULL,
+      brand TEXT NOT NULL DEFAULT '',
+      model TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(category_id, name, brand, model)
+    );
+
+    CREATE TABLE IF NOT EXISTS equipment_units (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      equipment_id INTEGER NOT NULL REFERENCES equipment(id) ON DELETE RESTRICT,
+      asset_code TEXT NOT NULL UNIQUE,
+      serial_number TEXT NOT NULL DEFAULT '',
+      acquisition_date TEXT NOT NULL DEFAULT '',
+      physical_condition TEXT NOT NULL DEFAULT 'GOOD' CHECK (physical_condition IN ('EXCELLENT', 'GOOD', 'FAIR', 'POOR')),
+      current_location TEXT NOT NULL DEFAULT 'IT Equipment Store',
+      status TEXT NOT NULL DEFAULT 'AVAILABLE' CHECK (status IN ('AVAILABLE', 'RESERVED', 'BORROWED', 'UNDER_MAINTENANCE', 'DAMAGED', 'RETIRED', 'LOST')),
+      notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS requisitions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      requisition_number TEXT NOT NULL UNIQUE,
+      staff_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+      department_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE RESTRICT,
+      purpose TEXT NOT NULL,
+      required_date TEXT NOT NULL,
+      expected_return_date TEXT NOT NULL,
+      notes TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN (
+        'PENDING', 'APPROVED', 'REJECTED', 'PARTIALLY_ISSUED',
+        'ISSUED', 'PARTIALLY_RETURNED', 'RETURNED', 'EXPIRED', 'CANCELLED'
+      )),
+      reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      reviewed_at TEXT,
+      rejection_reason TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS requisition_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      requisition_id INTEGER NOT NULL REFERENCES requisitions(id) ON DELETE CASCADE,
+      equipment_id INTEGER NOT NULL REFERENCES equipment(id) ON DELETE RESTRICT,
+      quantity_requested INTEGER NOT NULL CHECK (quantity_requested > 0),
+      quantity_approved INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS reservations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      requisition_id INTEGER NOT NULL REFERENCES requisitions(id) ON DELETE RESTRICT,
+      requisition_item_id INTEGER NOT NULL REFERENCES requisition_items(id) ON DELETE RESTRICT,
+      equipment_unit_id INTEGER NOT NULL REFERENCES equipment_units(id) ON DELETE RESTRICT,
+      staff_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+      reserved_by INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+      reserved_at TEXT NOT NULL DEFAULT (datetime('now')),
+      expires_at TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'ISSUED', 'EXPIRED', 'RELEASED', 'CANCELLED')),
+      extended_count INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_active_reservation
+      ON reservations(equipment_unit_id)
+      WHERE status = 'ACTIVE';
+
+    CREATE TABLE IF NOT EXISTS issuances (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      issuance_number TEXT NOT NULL UNIQUE,
+      reservation_id INTEGER NOT NULL UNIQUE REFERENCES reservations(id) ON DELETE RESTRICT,
+      requisition_id INTEGER NOT NULL REFERENCES requisitions(id) ON DELETE RESTRICT,
+      equipment_unit_id INTEGER NOT NULL REFERENCES equipment_units(id) ON DELETE RESTRICT,
+      staff_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+      issued_by INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+      issued_at TEXT NOT NULL DEFAULT (datetime('now')),
+      expected_return_date TEXT NOT NULL,
+      condition_at_issuance TEXT NOT NULL DEFAULT 'GOOD',
+      accessories_handed_over TEXT NOT NULL DEFAULT '',
+      remarks TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'OUTSTANDING' CHECK (status IN ('OUTSTANDING', 'RETURNED'))
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_outstanding_issuance
+      ON issuances(equipment_unit_id)
+      WHERE status = 'OUTSTANDING';
+
+    CREATE TABLE IF NOT EXISTS returns (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      issuance_id INTEGER NOT NULL UNIQUE REFERENCES issuances(id) ON DELETE RESTRICT,
+      equipment_unit_id INTEGER NOT NULL REFERENCES equipment_units(id) ON DELETE RESTRICT,
+      returned_by_staff_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+      received_by INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+      returned_at TEXT NOT NULL DEFAULT (datetime('now')),
+      condition_on_return TEXT NOT NULL CHECK (condition_on_return IN ('GOOD', 'FAIR', 'DAMAGED', 'NEEDS_MAINTENANCE')),
+      missing_accessories TEXT NOT NULL DEFAULT '',
+      damage_description TEXT NOT NULL DEFAULT '',
+      remarks TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE TABLE IF NOT EXISTS notifications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      type TEXT NOT NULL,
+      title TEXT NOT NULL,
+      message TEXT NOT NULL,
+      related_entity_type TEXT NOT NULL DEFAULT '',
+      related_entity_id INTEGER,
+      is_read INTEGER NOT NULL DEFAULT 0,
+      email_status TEXT NOT NULL DEFAULT 'NOT_APPLICABLE' CHECK (email_status IN ('NOT_APPLICABLE', 'PENDING', 'SENT', 'FAILED')),
+      email_error TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      read_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      action TEXT NOT NULL,
+      entity_type TEXT NOT NULL,
+      entity_id TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL,
+      ip_address TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_units_equipment_status ON equipment_units(equipment_id, status);
+    CREATE INDEX IF NOT EXISTS idx_requisitions_staff_status ON requisitions(staff_id, status);
+    CREATE INDEX IF NOT EXISTS idx_issuances_staff_status ON issuances(staff_id, status);
+    CREATE INDEX IF NOT EXISTS idx_notifications_user_read ON notifications(user_id, is_read);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC);
+  `);
+
+  // Seed hospital reference departments & initial equipment categories only if empty.
+  // Zero demo user accounts and zero hardcoded passwords are created.
+  const deptCount = (db.prepare('SELECT COUNT(*) as cnt FROM departments').get() as { cnt: number }).cnt;
+  if (deptCount === 0) {
+    const insertDept = db.prepare(
+      'INSERT INTO departments (name, code, head_of_department, location) VALUES (?, ?, ?, ?)'
+    );
+    const seedDepartments = db.transaction(() => {
+      insertDept.run('Information Technology Department', 'IT', 'Head of IT', 'Admin Block, Ground Floor');
+      insertDept.run('Outpatient Department (OPD)', 'OPD', '', 'Main Clinical Wing');
+      insertDept.run('Maternity & Obstetrics', 'MAT', '', 'Maternity Block');
+      insertDept.run('Pediatrics Ward', 'PED', '', 'Children Wing');
+      insertDept.run('Surgery & Theatre', 'SURG', '', 'Surgical Block');
+      insertDept.run('Clinical Laboratory', 'LAB', '', 'Diagnostics Wing');
+      insertDept.run('Hospital Pharmacy', 'PHARM', '', 'Central Pharmacy');
+      insertDept.run('Radiology & Imaging', 'RAD', '', 'Diagnostics Wing');
+      insertDept.run('Emergency & Casualty', 'ER', '', 'Acute Care Wing');
+      insertDept.run('Hospital Administration', 'ADMIN', '', 'Administration Block');
+    });
+    seedDepartments();
+  }
+
+  const catCount = (db.prepare('SELECT COUNT(*) as cnt FROM equipment_categories').get() as { cnt: number }).cnt;
+  if (catCount === 0) {
+    const insertCat = db.prepare(
+      'INSERT INTO equipment_categories (name, code_prefix, description) VALUES (?, ?, ?)'
+    );
+    const seedCategories = db.transaction(() => {
+      insertCat.run('Laptops', 'LAP', 'Portable hospital workstations and laptops');
+      insertCat.run('Projectors', 'PROJ', 'Presentation and clinical conference projectors');
+      insertCat.run('Speakers', 'SPK', 'Portable PA and conference speakers');
+      insertCat.run('TV Cables', 'TVC', 'Television and coaxial display cables');
+      insertCat.run('HDMI Cables', 'HDMI', 'High-definition digital video cables');
+      insertCat.run('VGA Cables', 'VGA', 'Analog VGA display interconnect cables');
+      insertCat.run('Extension Cables', 'EXT', 'Surge-protected multi-socket power extensions');
+      insertCat.run('Monitors', 'MON', 'Desktop LCD/LED display monitors');
+      insertCat.run('Keyboards', 'KBD', 'USB and wireless keyboards');
+      insertCat.run('Computer Mice', 'MSE', 'USB and wireless optical mice');
+      insertCat.run('Network Devices', 'NET', 'Switches, routers, Wi-Fi access points, and Ethernet patch cables');
+      insertCat.run('Other IT Accessories', 'ACC', 'Adapters, dongles, webcams, presenters, and misc accessories');
+    });
+    seedCategories();
+  }
+
+  const settingsDefaults: Record<string, string> = {
+    hospital_name: "Uganda Martyrs' Hospital Lubaga",
+    department_name: 'Information Technology Department',
+    reservation_expiry_hours: '24',
+    require_biometric_for_sensitive_admin: 'false',
+    return_reminder_hours: '24',
+    max_login_attempts: '5',
+    lockout_minutes: '15',
+  };
+  const insertSetting = db.prepare('INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)');
+  for (const [k, v] of Object.entries(settingsDefaults)) {
+    insertSetting.run(k, v);
+  }
+}
+
+export function getSetting(key: string, fallback: string): string {
+  const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(key) as { value: string } | undefined;
+  return row ? row.value : fallback;
+}
+
+export function getMysqlSchemaSql(): string {
+  return `-- Lubaga Hospital IT Equipment Desk — MySQL 8 / MariaDB InnoDB Reference Schema
+-- Generated for WAMP / phpMyAdmin deployment (zero hardcoded passwords)
+
+CREATE DATABASE IF NOT EXISTS lubaga_it_equipment CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE lubaga_it_equipment;
+
+CREATE TABLE departments (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(150) NOT NULL UNIQUE,
+  code VARCHAR(30) NOT NULL UNIQUE,
+  head_of_department VARCHAR(150) NOT NULL DEFAULT '',
+  location VARCHAR(150) NOT NULL DEFAULT '',
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+CREATE TABLE users (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  staff_number VARCHAR(50) NOT NULL UNIQUE,
+  full_name VARCHAR(150) NOT NULL,
+  department_id INT UNSIGNED NOT NULL,
+  job_title VARCHAR(120) NOT NULL,
+  email VARCHAR(190) NOT NULL UNIQUE,
+  telephone VARCHAR(40) NOT NULL,
+  username VARCHAR(80) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,
+  role ENUM('ADMIN', 'STAFF') NOT NULL DEFAULT 'STAFF',
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  must_change_password TINYINT(1) NOT NULL DEFAULT 1,
+  failed_login_attempts INT NOT NULL DEFAULT 0,
+  locked_until DATETIME NULL,
+  last_login_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_users_department FOREIGN KEY (department_id) REFERENCES departments(id) ON DELETE RESTRICT
+) ENGINE=InnoDB;
+
+CREATE TABLE webauthn_credentials (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  credential_id VARCHAR(512) NOT NULL UNIQUE,
+  public_key TEXT NOT NULL,
+  counter BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  device_type VARCHAR(50) NOT NULL DEFAULT 'singleDevice',
+  backed_up TINYINT(1) NOT NULL DEFAULT 0,
+  transports JSON NULL,
+  label VARCHAR(120) NOT NULL DEFAULT 'Biometric Passkey',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  last_used_at DATETIME NULL,
+  CONSTRAINT fk_webauthn_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE equipment_categories (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(120) NOT NULL UNIQUE,
+  code_prefix VARCHAR(20) NOT NULL UNIQUE,
+  description TEXT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+CREATE TABLE equipment (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  category_id INT UNSIGNED NOT NULL,
+  name VARCHAR(150) NOT NULL,
+  brand VARCHAR(100) NOT NULL DEFAULT '',
+  model VARCHAR(100) NOT NULL DEFAULT '',
+  description TEXT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_equipment_category FOREIGN KEY (category_id) REFERENCES equipment_categories(id) ON DELETE RESTRICT
+) ENGINE=InnoDB;
+
+CREATE TABLE equipment_units (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  equipment_id INT UNSIGNED NOT NULL,
+  asset_code VARCHAR(50) NOT NULL UNIQUE,
+  serial_number VARCHAR(120) NOT NULL DEFAULT '',
+  acquisition_date DATE NULL,
+  physical_condition ENUM('EXCELLENT', 'GOOD', 'FAIR', 'POOR') NOT NULL DEFAULT 'GOOD',
+  current_location VARCHAR(150) NOT NULL DEFAULT 'IT Equipment Store',
+  status ENUM('AVAILABLE', 'RESERVED', 'BORROWED', 'UNDER_MAINTENANCE', 'DAMAGED', 'RETIRED', 'LOST') NOT NULL DEFAULT 'AVAILABLE',
+  notes TEXT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_units_equipment FOREIGN KEY (equipment_id) REFERENCES equipment(id) ON DELETE RESTRICT,
+  INDEX idx_units_eq_status (equipment_id, status)
+) ENGINE=InnoDB;
+
+CREATE TABLE requisitions (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  requisition_number VARCHAR(40) NOT NULL UNIQUE,
+  staff_id INT UNSIGNED NOT NULL,
+  department_id INT UNSIGNED NOT NULL,
+  purpose TEXT NOT NULL,
+  required_date DATE NOT NULL,
+  expected_return_date DATE NOT NULL,
+  notes TEXT NOT NULL,
+  status ENUM('PENDING', 'APPROVED', 'REJECTED', 'PARTIALLY_ISSUED', 'ISSUED', 'PARTIALLY_RETURNED', 'RETURNED', 'EXPIRED', 'CANCELLED') NOT NULL DEFAULT 'PENDING',
+  reviewed_by INT UNSIGNED NULL,
+  reviewed_at DATETIME NULL,
+  rejection_reason TEXT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_req_staff FOREIGN KEY (staff_id) REFERENCES users(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_req_dept FOREIGN KEY (department_id) REFERENCES departments(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_req_reviewer FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE requisition_items (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  requisition_id INT UNSIGNED NOT NULL,
+  equipment_id INT UNSIGNED NOT NULL,
+  quantity_requested INT UNSIGNED NOT NULL,
+  quantity_approved INT UNSIGNED NOT NULL DEFAULT 0,
+  CONSTRAINT fk_req_items_req FOREIGN KEY (requisition_id) REFERENCES requisitions(id) ON DELETE CASCADE,
+  CONSTRAINT fk_req_items_eq FOREIGN KEY (equipment_id) REFERENCES equipment(id) ON DELETE RESTRICT
+) ENGINE=InnoDB;
+
+CREATE TABLE reservations (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  requisition_id INT UNSIGNED NOT NULL,
+  requisition_item_id INT UNSIGNED NOT NULL,
+  equipment_unit_id INT UNSIGNED NOT NULL,
+  staff_id INT UNSIGNED NOT NULL,
+  reserved_by INT UNSIGNED NOT NULL,
+  reserved_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  expires_at DATETIME NOT NULL,
+  status ENUM('ACTIVE', 'ISSUED', 'EXPIRED', 'RELEASED', 'CANCELLED') NOT NULL DEFAULT 'ACTIVE',
+  active_unit_lock INT UNSIGNED GENERATED ALWAYS AS (IF(status = 'ACTIVE', equipment_unit_id, NULL)) STORED,
+  extended_count INT UNSIGNED NOT NULL DEFAULT 0,
+  UNIQUE KEY uq_active_reservation_unit (active_unit_lock),
+  CONSTRAINT fk_res_req FOREIGN KEY (requisition_id) REFERENCES requisitions(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_res_item FOREIGN KEY (requisition_item_id) REFERENCES requisition_items(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_res_unit FOREIGN KEY (equipment_unit_id) REFERENCES equipment_units(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_res_staff FOREIGN KEY (staff_id) REFERENCES users(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_res_by FOREIGN KEY (reserved_by) REFERENCES users(id) ON DELETE RESTRICT
+) ENGINE=InnoDB;
+
+CREATE TABLE issuances (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  issuance_number VARCHAR(40) NOT NULL UNIQUE,
+  reservation_id INT UNSIGNED NOT NULL UNIQUE,
+  requisition_id INT UNSIGNED NOT NULL,
+  equipment_unit_id INT UNSIGNED NOT NULL,
+  staff_id INT UNSIGNED NOT NULL,
+  issued_by INT UNSIGNED NOT NULL,
+  issued_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  expected_return_date DATE NOT NULL,
+  condition_at_issuance VARCHAR(40) NOT NULL DEFAULT 'GOOD',
+  accessories_handed_over TEXT NOT NULL,
+  remarks TEXT NOT NULL,
+  status ENUM('OUTSTANDING', 'RETURNED') NOT NULL DEFAULT 'OUTSTANDING',
+  outstanding_unit_lock INT UNSIGNED GENERATED ALWAYS AS (IF(status = 'OUTSTANDING', equipment_unit_id, NULL)) STORED,
+  UNIQUE KEY uq_outstanding_issuance_unit (outstanding_unit_lock),
+  CONSTRAINT fk_iss_res FOREIGN KEY (reservation_id) REFERENCES reservations(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_iss_req FOREIGN KEY (requisition_id) REFERENCES requisitions(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_iss_unit FOREIGN KEY (equipment_unit_id) REFERENCES equipment_units(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_iss_staff FOREIGN KEY (staff_id) REFERENCES users(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_iss_by FOREIGN KEY (issued_by) REFERENCES users(id) ON DELETE RESTRICT
+) ENGINE=InnoDB;
+
+CREATE TABLE returns (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  issuance_id INT UNSIGNED NOT NULL UNIQUE,
+  equipment_unit_id INT UNSIGNED NOT NULL,
+  returned_by_staff_id INT UNSIGNED NOT NULL,
+  received_by INT UNSIGNED NOT NULL,
+  returned_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  condition_on_return ENUM('GOOD', 'FAIR', 'DAMAGED', 'NEEDS_MAINTENANCE') NOT NULL,
+  missing_accessories TEXT NOT NULL,
+  damage_description TEXT NOT NULL,
+  remarks TEXT NOT NULL,
+  CONSTRAINT fk_ret_iss FOREIGN KEY (issuance_id) REFERENCES issuances(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_ret_unit FOREIGN KEY (equipment_unit_id) REFERENCES equipment_units(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_ret_staff FOREIGN KEY (returned_by_staff_id) REFERENCES users(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_ret_by FOREIGN KEY (received_by) REFERENCES users(id) ON DELETE RESTRICT
+) ENGINE=InnoDB;
+
+CREATE TABLE notifications (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  type VARCHAR(60) NOT NULL,
+  title VARCHAR(190) NOT NULL,
+  message TEXT NOT NULL,
+  related_entity_type VARCHAR(60) NOT NULL DEFAULT '',
+  related_entity_id INT UNSIGNED NULL,
+  is_read TINYINT(1) NOT NULL DEFAULT 0,
+  email_status ENUM('NOT_APPLICABLE', 'PENDING', 'SENT', 'FAILED') NOT NULL DEFAULT 'NOT_APPLICABLE',
+  email_error TEXT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  read_at DATETIME NULL,
+  CONSTRAINT fk_notif_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE audit_logs (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NULL,
+  action VARCHAR(80) NOT NULL,
+  entity_type VARCHAR(80) NOT NULL,
+  entity_id VARCHAR(80) NOT NULL DEFAULT '',
+  description TEXT NOT NULL,
+  ip_address VARCHAR(64) NOT NULL DEFAULT '',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_audit_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+`;
+}

@@ -1,0 +1,1785 @@
+import {
+  Building2,
+  CheckCircle2,
+  Edit3,
+  Fingerprint,
+  KeyRound,
+  Layers,
+  Plus,
+  Search,
+  Trash2,
+  UserPlus,
+} from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ChartCanvas } from '../../components/ChartCanvas';
+import { ConfirmModal, StatusTag, formatDateOnly, formatDateTime } from '../../components/StatusText';
+import { ApiError, apiFetch } from '../../lib/api';
+import { performBiometricStepUp } from '../../lib/biometrics';
+import type {
+  Department,
+  EquipmentCategory,
+  EquipmentModel,
+  EquipmentUnit,
+  WebAuthnCredentialItem,
+} from '../../types';
+
+export type AdminSection =
+  | 'dashboard'
+  | 'staff'
+  | 'departments'
+  | 'inventory'
+  | 'categories'
+  | 'requisitions'
+  | 'reservations'
+  | 'issuance'
+  | 'returns'
+  | 'borrowed'
+  | 'overdue'
+  | 'reports'
+  | 'notifications'
+  | 'audit'
+  | 'settings'
+  | 'profile';
+
+// ======================== 1. ADMIN DASHBOARD ========================
+
+export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSection) => void }) {
+  const [data, setData] = useState<{
+    summary: {
+      totalUnits: number;
+      availableUnits: number;
+      reservedUnits: number;
+      borrowedUnits: number;
+      overdueCount: number;
+      maintenanceUnits: number;
+      damagedUnits: number;
+      pendingRequisitions: number;
+    };
+    charts: {
+      statusDistribution: Array<{ status: string; count: number }>;
+      borrowingTrends: Array<{ month: string; count: number }>;
+      topBorrowedEquipment: Array<{ name: string; borrow_count: number }>;
+      departmentStats: Array<{ department_name: string; code: string; borrow_count: number }>;
+      outstandingVsOverdue: { onTimeBorrowed: number; overdue: number };
+    };
+    overdueItems: Array<Record<string, unknown>>;
+    recentRequisitions: Array<Record<string, unknown>>;
+  } | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    apiFetch<typeof data>('/api/admin/dashboard')
+      .then((res) => setData(res))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const availabilityConfig = useMemo(() => {
+    const dist = data?.charts.statusDistribution || [];
+    const colorMap: Record<string, string> = {
+      AVAILABLE: '#15803d',
+      RESERVED: '#d97706',
+      BORROWED: '#0b1f3a',
+      UNDER_MAINTENANCE: '#64748b',
+      DAMAGED: '#b91c1c',
+      RETIRED: '#94a3b8',
+      LOST: '#7f1d1d',
+    };
+    return {
+      type: 'doughnut' as const,
+      data: {
+        labels: dist.length ? dist.map((d) => d.status.replace(/_/g, ' ')) : ['No Units Yet'],
+        datasets: [
+          {
+            data: dist.length ? dist.map((d) => d.count) : [1],
+            backgroundColor: dist.length ? dist.map((d) => colorMap[d.status] || '#475569') : ['#e2e8f0'],
+            borderWidth: 1,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { position: 'bottom' as const, labels: { boxWidth: 12, font: { size: 11 } } } },
+      },
+    };
+  }, [data]);
+
+  const trendsConfig = useMemo(() => {
+    const trends = data?.charts.borrowingTrends || [];
+    return {
+      type: 'line' as const,
+      data: {
+        labels: trends.length ? trends.map((t) => t.month) : ['No History'],
+        datasets: [
+          {
+            label: 'Equipment Issuances',
+            data: trends.length ? trends.map((t) => t.count) : [0],
+            borderColor: '#0b1f3a',
+            backgroundColor: 'rgba(11, 31, 58, 0.08)',
+            fill: true,
+            tension: 0.25,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
+      },
+    };
+  }, [data]);
+
+  const topEquipConfig = useMemo(() => {
+    const rows = data?.charts.topBorrowedEquipment || [];
+    return {
+      type: 'bar' as const,
+      data: {
+        labels: rows.length ? rows.map((r) => r.name) : ['No Issuances'],
+        datasets: [
+          {
+            label: 'Times Borrowed',
+            data: rows.length ? rows.map((r) => r.borrow_count) : [0],
+            backgroundColor: '#0b1f3a',
+            borderRadius: 4,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
+      },
+    };
+  }, [data]);
+
+  const deptConfig = useMemo(() => {
+    const rows = data?.charts.departmentStats || [];
+    return {
+      type: 'bar' as const,
+      data: {
+        labels: rows.length ? rows.map((r) => r.code) : ['No Data'],
+        datasets: [
+          {
+            label: 'Department Issuances',
+            data: rows.length ? rows.map((r) => r.borrow_count) : [0],
+            backgroundColor: '#1e40af',
+            borderRadius: 4,
+          },
+        ],
+      },
+      options: {
+        indexAxis: 'y' as const,
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: { x: { beginAtZero: true, ticks: { precision: 0 } } },
+      },
+    };
+  }, [data]);
+
+  const overdueChartConfig = useMemo(() => {
+    const onTime = data?.charts.outstandingVsOverdue.onTimeBorrowed || 0;
+    const overdue = data?.charts.outstandingVsOverdue.overdue || 0;
+    const hasData = onTime + overdue > 0;
+    return {
+      type: 'pie' as const,
+      data: {
+        labels: hasData ? ['On-Schedule Borrowed', 'Overdue'] : ['None Borrowed'],
+        datasets: [
+          {
+            data: hasData ? [onTime, overdue] : [1],
+            backgroundColor: hasData ? ['#0b1f3a', '#b91c1c'] : ['#e2e8f0'],
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { position: 'bottom' as const, labels: { boxWidth: 12, font: { size: 11 } } } },
+      },
+    };
+  }, [data]);
+
+  if (loading || !data) {
+    return <div className="p-8 text-sm text-slate-500">Loading IT Administrator dashboard...</div>;
+  }
+
+  const cards = [
+    { label: 'Total Equipment Units', value: data.summary.totalUnits, tone: 'text-slate-900', action: () => onNavigate('inventory') },
+    { label: 'Available Equipment', value: data.summary.availableUnits, tone: 'text-emerald-700', action: () => onNavigate('inventory') },
+    { label: 'Reserved Equipment', value: data.summary.reservedUnits, tone: 'text-amber-700', action: () => onNavigate('reservations') },
+    { label: 'Borrowed Equipment', value: data.summary.borrowedUnits, tone: 'text-[#0B1F3A]', action: () => onNavigate('borrowed') },
+    { label: 'Overdue Equipment', value: data.summary.overdueCount, tone: data.summary.overdueCount > 0 ? 'text-red-700' : 'text-slate-900', action: () => onNavigate('overdue') },
+    { label: 'Under Maintenance', value: data.summary.maintenanceUnits, tone: 'text-amber-700', action: () => onNavigate('inventory') },
+    { label: 'Pending Requisitions', value: data.summary.pendingRequisitions, tone: data.summary.pendingRequisitions > 0 ? 'text-amber-700' : 'text-slate-900', action: () => onNavigate('requisitions') },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900">IT Operations Dashboard</h2>
+          <p className="text-sm text-slate-600 mt-0.5">
+            Live equipment custody, active reservations, overdue tracking, and requisition queues.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onNavigate('requisitions')}
+            className="px-3.5 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md transition-colors whitespace-nowrap"
+          >
+            Review Requisitions ({data.summary.pendingRequisitions})
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('returns')}
+            className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap"
+          >
+            Record Return
+          </button>
+        </div>
+      </div>
+
+      {/* 7 Summary Cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-3">
+        {cards.map((card) => (
+          <button
+            key={card.label}
+            type="button"
+            onClick={card.action}
+            className="text-left bg-white border border-slate-200 hover:border-slate-300 rounded-lg p-4 transition-colors"
+          >
+            <div className="text-xs font-medium text-slate-500 leading-snug">{card.label}</div>
+            <div className={`mt-2 text-2xl font-bold font-mono tabular-nums ${card.tone}`}>{card.value}</div>
+          </button>
+        ))}
+      </div>
+
+      {/* Overdue Alert Table (prominent if overdue exists) */}
+      {data.overdueItems.length > 0 && (
+        <div className="bg-white border border-red-300 rounded-lg overflow-hidden">
+          <div className="px-5 py-3.5 bg-red-50 border-b border-red-200 flex items-center justify-between">
+            <h3 className="text-sm font-bold text-red-900">Overdue Equipment Requiring Immediate Return</h3>
+            <button
+              type="button"
+              onClick={() => onNavigate('overdue')}
+              className="text-xs font-semibold text-red-800 hover:underline"
+            >
+              Open Overdue Tracker
+            </button>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-sm">
+              <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
+                <tr>
+                  <th className="py-2.5 px-4 font-medium">Asset Code</th>
+                  <th className="py-2.5 px-4 font-medium">Equipment</th>
+                  <th className="py-2.5 px-4 font-medium">Borrower</th>
+                  <th className="py-2.5 px-4 font-medium">Department</th>
+                  <th className="py-2.5 px-4 font-medium">Expected Return</th>
+                  <th className="py-2.5 px-4 font-medium text-right">Days Overdue</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {data.overdueItems.map((item) => (
+                  <tr key={String(item.id)} className="hover:bg-red-50/40">
+                    <td className="py-2.5 px-4 font-mono font-semibold text-slate-900">{String(item.asset_code)}</td>
+                    <td className="py-2.5 px-4 text-slate-900">{String(item.equipment_name)}</td>
+                    <td className="py-2.5 px-4 text-slate-700">{String(item.borrower_name)}</td>
+                    <td className="py-2.5 px-4 text-slate-600">{String(item.department_name)}</td>
+                    <td className="py-2.5 px-4 font-mono text-xs tabular-nums text-slate-700">
+                      {formatDateOnly(String(item.expected_return_date))}
+                    </td>
+                    <td className="py-2.5 px-4 text-right font-mono font-bold text-red-700 tabular-nums">
+                      {String(item.days_overdue)}d
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* 5 Chart.js Analytics Charts */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="bg-white border border-slate-200 rounded-lg p-5">
+          <h3 className="text-sm font-semibold text-slate-900 mb-3">Equipment Availability Distribution</h3>
+          <ChartCanvas config={availabilityConfig} heightClass="h-56" />
+        </div>
+        <div className="bg-white border border-slate-200 rounded-lg p-5 lg:col-span-2">
+          <h3 className="text-sm font-semibold text-slate-900 mb-3">Equipment Borrowing Trends (Monthly)</h3>
+          <ChartCanvas config={trendsConfig} heightClass="h-56" />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="bg-white border border-slate-200 rounded-lg p-5">
+          <h3 className="text-sm font-semibold text-slate-900 mb-3">Most Frequently Borrowed Equipment</h3>
+          <ChartCanvas config={topEquipConfig} heightClass="h-56" />
+        </div>
+        <div className="bg-white border border-slate-200 rounded-lg p-5">
+          <h3 className="text-sm font-semibold text-slate-900 mb-3">Department Borrowing Statistics</h3>
+          <ChartCanvas config={deptConfig} heightClass="h-56" />
+        </div>
+        <div className="bg-white border border-slate-200 rounded-lg p-5">
+          <h3 className="text-sm font-semibold text-slate-900 mb-3">Outstanding vs. Overdue</h3>
+          <ChartCanvas config={overdueChartConfig} heightClass="h-56" />
+        </div>
+      </div>
+
+      {/* Recent Requisitions */}
+      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+          <h3 className="text-sm font-semibold text-slate-900">Recent Equipment Requisitions</h3>
+          <button
+            type="button"
+            onClick={() => onNavigate('requisitions')}
+            className="text-xs font-medium text-[#0B1F3A] hover:underline"
+          >
+            Manage All
+          </button>
+        </div>
+        {data.recentRequisitions.length === 0 ? (
+          <div className="p-8 text-center text-sm text-slate-500">No requisitions submitted yet.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-sm">
+              <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
+                <tr>
+                  <th className="py-2.5 px-4 font-medium">Req #</th>
+                  <th className="py-2.5 px-4 font-medium">Staff Member</th>
+                  <th className="py-2.5 px-4 font-medium">Department</th>
+                  <th className="py-2.5 px-4 font-medium">Items</th>
+                  <th className="py-2.5 px-4 font-medium">Required</th>
+                  <th className="py-2.5 px-4 font-medium">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {data.recentRequisitions.map((r) => (
+                  <tr key={String(r.id)} className="hover:bg-slate-50">
+                    <td className="py-2.5 px-4 font-mono text-xs font-semibold text-slate-900">{String(r.requisition_number)}</td>
+                    <td className="py-2.5 px-4 text-slate-900">{String(r.staff_name)}</td>
+                    <td className="py-2.5 px-4 text-slate-600">{String(r.department_name)}</td>
+                    <td className="py-2.5 px-4 text-slate-700">{String(r.items_summary || '—')}</td>
+                    <td className="py-2.5 px-4 font-mono text-xs tabular-nums text-slate-600">
+                      {formatDateOnly(String(r.required_date))}
+                    </td>
+                    <td className="py-2.5 px-4">
+                      <StatusTag status={String(r.status)} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ======================== 2. STAFF MANAGEMENT ========================
+
+export function AdminStaffView() {
+  const [users, setUsers] = useState<Array<Record<string, unknown>>>([]);
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [showForm, setShowForm] = useState(false);
+  const [editingUserId, setEditingUserId] = useState<number | null>(null);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+
+  const [form, setForm] = useState({
+    staff_number: '',
+    full_name: '',
+    department_id: '',
+    job_title: '',
+    email: '',
+    telephone: '',
+    username: '',
+    temporary_password: '',
+    role: 'STAFF',
+    is_active: true,
+  });
+
+  const [resetTarget, setResetTarget] = useState<Record<string, unknown> | null>(null);
+  const [resetPasswordVal, setResetPasswordVal] = useState('');
+  const [biometricsTarget, setBiometricsTarget] = useState<{
+    user: Record<string, unknown>;
+    creds: WebAuthnCredentialItem[];
+  } | null>(null);
+
+  async function loadAll() {
+    setLoading(true);
+    try {
+      const [uRes, dRes] = await Promise.all([
+        apiFetch<{ users: Array<Record<string, unknown>> }>('/api/admin/staff'),
+        apiFetch<{ departments: Department[] }>('/api/admin/departments'),
+      ]);
+      setUsers(uRes.users);
+      setDepartments(dRes.departments);
+      if (!form.department_id && dRes.departments.length > 0) {
+        setForm((prev) => ({ ...prev, department_id: String(dRes.departments[0].id) }));
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadAll();
+  }, []);
+
+  function openCreate() {
+    setEditingUserId(null);
+    setError('');
+    setForm({
+      staff_number: '',
+      full_name: '',
+      department_id: departments[0] ? String(departments[0].id) : '',
+      job_title: '',
+      email: '',
+      telephone: '',
+      username: '',
+      temporary_password: '',
+      role: 'STAFF',
+      is_active: true,
+    });
+    setShowForm(true);
+  }
+
+  function openEdit(u: Record<string, unknown>) {
+    setEditingUserId(Number(u.id));
+    setError('');
+    setForm({
+      staff_number: String(u.staff_number),
+      full_name: String(u.full_name),
+      department_id: String(u.department_id),
+      job_title: String(u.job_title),
+      email: String(u.email),
+      telephone: String(u.telephone),
+      username: String(u.username),
+      temporary_password: '',
+      role: String(u.role),
+      is_active: Number(u.is_active) === 1,
+    });
+    setShowForm(true);
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+    try {
+      if (editingUserId) {
+        await apiFetch(`/api/admin/staff/${editingUserId}`, {
+          method: 'PUT',
+          body: JSON.stringify(form),
+        });
+        setSuccess(`Updated account for ${form.full_name}.`);
+      } else {
+        await apiFetch('/api/admin/staff', {
+          method: 'POST',
+          body: JSON.stringify(form),
+        });
+        setSuccess(`Created account for ${form.full_name}. User must change password on first login.`);
+      }
+      setShowForm(false);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save staff account.');
+    }
+  }
+
+  async function handleResetPassword() {
+    if (!resetTarget) return;
+    setError('');
+    try {
+      try {
+        await apiFetch(`/api/admin/staff/${resetTarget.id}/reset-password`, {
+          method: 'POST',
+          body: JSON.stringify({ temporary_password: resetPasswordVal }),
+        });
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 428) {
+          const stepUpToken = await performBiometricStepUp();
+          await apiFetch(`/api/admin/staff/${resetTarget.id}/reset-password`, {
+            method: 'POST',
+            body: JSON.stringify({ temporary_password: resetPasswordVal }),
+            stepUpToken,
+          });
+        } else {
+          throw err;
+        }
+      }
+      setSuccess(`Password reset for ${String(resetTarget.full_name)}.`);
+      setResetTarget(null);
+      setResetPasswordVal('');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to reset password.');
+    }
+  }
+
+  async function openBiometrics(u: Record<string, unknown>) {
+    const res = await apiFetch<{ credentials: WebAuthnCredentialItem[] }>(`/api/admin/staff/${u.id}/biometrics`);
+    setBiometricsTarget({ user: u, creds: res.credentials });
+  }
+
+  async function revokeBiometric(credId: number) {
+    await apiFetch(`/api/auth/webauthn/credentials/${credId}`, { method: 'DELETE' });
+    if (biometricsTarget) {
+      await openBiometrics(biometricsTarget.user);
+    }
+    await loadAll();
+  }
+
+  const filtered = users.filter((u) => {
+    const hay = `${u.staff_number} ${u.full_name} ${u.username} ${u.email} ${u.department_name}`.toLowerCase();
+    return hay.includes(search.toLowerCase());
+  });
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900">Staff Account Management</h2>
+          <p className="text-sm text-slate-600 mt-0.5">
+            Provision hospital staff credentials, manage activation status, reset passwords, and audit biometric passkeys.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={openCreate}
+          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md transition-colors whitespace-nowrap"
+        >
+          <UserPlus className="w-4 h-4" aria-hidden="true" />
+          <span>Create Staff Account</span>
+        </button>
+      </div>
+
+      {error && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{error}</div>}
+      {success && (
+        <div className="rounded-md bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800 flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>{success}</span>
+        </div>
+      )}
+
+      {showForm && (
+        <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+            <h3 className="text-base font-semibold text-slate-900">
+              {editingUserId ? 'Edit Staff Account' : 'Create New Hospital Staff Account'}
+            </h3>
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="text-xs font-medium text-slate-500 hover:text-slate-900"
+            >
+              Close
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Staff Number</label>
+              <input
+                type="text"
+                required
+                placeholder="e.g., LUB-STF-014"
+                value={form.staff_number}
+                onChange={(e) => setForm({ ...form, staff_number: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Full Name</label>
+              <input
+                type="text"
+                required
+                value={form.full_name}
+                onChange={(e) => setForm({ ...form, full_name: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Department</label>
+              <select
+                required
+                value={form.department_id}
+                onChange={(e) => setForm({ ...form, department_id: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+              >
+                {departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Job Title</label>
+              <input
+                type="text"
+                required
+                value={form.job_title}
+                onChange={(e) => setForm({ ...form, job_title: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Email Address</label>
+              <input
+                type="email"
+                required
+                value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Telephone</label>
+              <input
+                type="tel"
+                required
+                value={form.telephone}
+                onChange={(e) => setForm({ ...form, telephone: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </div>
+            {!editingUserId && (
+              <>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Username</label>
+                  <input
+                    type="text"
+                    required
+                    value={form.username}
+                    onChange={(e) => setForm({ ...form, username: e.target.value })}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Temporary Password</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={form.temporary_password}
+                    onChange={(e) => setForm({ ...form, temporary_password: e.target.value })}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                  />
+                </div>
+              </>
+            )}
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">System Role</label>
+              <select
+                value={form.role}
+                onChange={(e) => setForm({ ...form, role: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+              >
+                <option value="STAFF">Hospital Staff</option>
+                <option value="ADMIN">IT Administrator</option>
+              </select>
+            </div>
+          </div>
+
+          {editingUserId && (
+            <label className="inline-flex items-center gap-2 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                checked={form.is_active}
+                onChange={(e) => setForm({ ...form, is_active: e.target.checked })}
+                className="rounded border-slate-300"
+              />
+              <span>Account Active (uncheck to deactivate access immediately)</span>
+            </label>
+          )}
+
+          <div className="flex justify-end gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="px-4 py-2 text-sm font-medium text-slate-700 border border-slate-300 rounded-md hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md"
+            >
+              {editingUserId ? 'Save Changes' : 'Create Account'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      <div className="bg-white border border-slate-200 rounded-lg p-4">
+        <div className="relative max-w-md">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Filter staff by name, staff #, username, or department..."
+            className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-md"
+          />
+        </div>
+      </div>
+
+      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        {loading ? (
+          <div className="p-8 text-center text-sm text-slate-500">Loading staff directory...</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-sm">
+              <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
+                <tr>
+                  <th className="py-3 px-4 font-medium">Staff #</th>
+                  <th className="py-3 px-4 font-medium">Name &amp; Title</th>
+                  <th className="py-3 px-4 font-medium">Department</th>
+                  <th className="py-3 px-4 font-medium">Username</th>
+                  <th className="py-3 px-4 font-medium">Role</th>
+                  <th className="py-3 px-4 font-medium">Biometrics</th>
+                  <th className="py-3 px-4 font-medium">Status</th>
+                  <th className="py-3 px-4 font-medium text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {filtered.map((u) => (
+                  <tr key={String(u.id)} className="hover:bg-slate-50">
+                    <td className="py-3 px-4 font-mono text-xs font-semibold text-slate-900">{String(u.staff_number)}</td>
+                    <td className="py-3 px-4">
+                      <div className="font-medium text-slate-900">{String(u.full_name)}</div>
+                      <div className="text-xs text-slate-500">{String(u.job_title)} · {String(u.email)}</div>
+                    </td>
+                    <td className="py-3 px-4 text-slate-700">{String(u.department_name)}</td>
+                    <td className="py-3 px-4 font-mono text-xs text-slate-700">{String(u.username)}</td>
+                    <td className="py-3 px-4 text-xs font-medium text-slate-800">{String(u.role)}</td>
+                    <td className="py-3 px-4">
+                      <button
+                        type="button"
+                        onClick={() => void openBiometrics(u)}
+                        className="inline-flex items-center gap-1 text-xs font-mono text-[#0B1F3A] hover:underline"
+                      >
+                        <Fingerprint className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{String(u.biometric_count || 0)} keys</span>
+                      </button>
+                    </td>
+                    <td className="py-3 px-4">
+                      {Number(u.is_active) === 1 ? (
+                        <StatusTag status="AVAILABLE" customLabel="Active" />
+                      ) : (
+                        <StatusTag status="DAMAGED" customLabel="Inactive" />
+                      )}
+                    </td>
+                    <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => openEdit(u)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 border border-slate-300 rounded hover:bg-slate-100"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setResetTarget(u);
+                          setResetPasswordVal('');
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 border border-slate-300 rounded hover:bg-slate-100"
+                      >
+                        <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Reset PW</span>
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <ConfirmModal
+        open={Boolean(resetTarget)}
+        title={`Reset Password for ${String(resetTarget?.full_name || '')}`}
+        message="Set a new temporary password. The user will be required to change it on their next login, and active sessions will be revoked."
+        confirmLabel="Reset Password"
+        onConfirm={() => void handleResetPassword()}
+        onCancel={() => setResetTarget(null)}
+      >
+        <input
+          type="password"
+          value={resetPasswordVal}
+          onChange={(e) => setResetPasswordVal(e.target.value)}
+          placeholder="New temporary password (min 8 chars, mixed case + number)"
+          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+        />
+      </ConfirmModal>
+
+      {biometricsTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true">
+          <div className="w-full max-w-lg rounded-lg bg-white border border-slate-200 shadow-lg p-6">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-base font-semibold text-slate-900">
+                Biometric Passkeys: {String(biometricsTarget.user.full_name)}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setBiometricsTarget(null)}
+                className="text-xs font-medium text-slate-500 hover:text-slate-900"
+              >
+                Close
+              </button>
+            </div>
+            <div className="mt-4">
+              {biometricsTarget.creds.length === 0 ? (
+                <p className="text-sm text-slate-500 py-4">No biometric passkeys enrolled for this user.</p>
+              ) : (
+                <div className="divide-y divide-slate-200 border border-slate-200 rounded-md">
+                  {biometricsTarget.creds.map((c) => (
+                    <div key={c.id} className="p-3 flex items-center justify-between gap-3">
+                      <div>
+                        <div className="text-sm font-medium text-slate-900">{c.label}</div>
+                        <div className="text-xs text-slate-500 tabular-nums">
+                          Enrolled {formatDateTime(c.created_at)} · Last used {formatDateTime(c.last_used_at)}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void revokeBiometric(c.id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-red-700 border border-red-200 rounded hover:bg-red-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Revoke</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ======================== 3. DEPARTMENTS ========================
+
+export function AdminDepartmentsView() {
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [name, setName] = useState('');
+  const [code, setCode] = useState('');
+  const [hod, setHod] = useState('');
+  const [location, setLocation] = useState('');
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+
+  async function loadDepts() {
+    const res = await apiFetch<{ departments: Department[] }>('/api/admin/departments');
+    setDepartments(res.departments);
+  }
+
+  useEffect(() => {
+    void loadDepts();
+  }, []);
+
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+    try {
+      if (editingId) {
+        await apiFetch(`/api/admin/departments/${editingId}`, {
+          method: 'PUT',
+          body: JSON.stringify({ name, code, head_of_department: hod, location, is_active: 1 }),
+        });
+        setSuccess('Department updated.');
+      } else {
+        await apiFetch('/api/admin/departments', {
+          method: 'POST',
+          body: JSON.stringify({ name, code, head_of_department: hod, location }),
+        });
+        setSuccess('Department registered.');
+      }
+      setEditingId(null);
+      setName('');
+      setCode('');
+      setHod('');
+      setLocation('');
+      await loadDepts();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save department.');
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h2 className="text-xl font-bold text-slate-900">Hospital Departments</h2>
+        <p className="text-sm text-slate-600 mt-0.5">Register and manage Lubaga Hospital clinical and administrative departments.</p>
+      </div>
+
+      {error && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{error}</div>}
+      {success && <div className="rounded-md bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800">{success}</div>}
+
+      <form onSubmit={handleSave} className="bg-white border border-slate-200 rounded-lg p-5 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
+        <div className="sm:col-span-2">
+          <label className="block text-xs font-medium text-slate-700 mb-1">Department Name</label>
+          <input
+            type="text"
+            required
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="e.g., Intensive Care Unit (ICU)"
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-medium text-slate-700 mb-1">Code</label>
+          <input
+            type="text"
+            required
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            placeholder="e.g., ICU"
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono uppercase"
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-medium text-slate-700 mb-1">Location</label>
+          <input
+            type="text"
+            value={location}
+            onChange={(e) => setLocation(e.target.value)}
+            placeholder="Wing / Floor"
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+          />
+        </div>
+        <div className="flex gap-2">
+          <button
+            type="submit"
+            className="flex-1 px-4 py-2 text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md whitespace-nowrap"
+          >
+            {editingId ? 'Update' : 'Add Dept'}
+          </button>
+          {editingId && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingId(null);
+                setName('');
+                setCode('');
+                setHod('');
+                setLocation('');
+              }}
+              className="px-3 py-2 text-sm border border-slate-300 rounded-md text-slate-700"
+            >
+              Cancel
+            </button>
+          )}
+        </div>
+      </form>
+
+      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-sm">
+            <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
+              <tr>
+                <th className="py-3 px-4 font-medium">Code</th>
+                <th className="py-3 px-4 font-medium">Department Name</th>
+                <th className="py-3 px-4 font-medium">Location</th>
+                <th className="py-3 px-4 font-medium text-right">Registered Staff</th>
+                <th className="py-3 px-4 font-medium text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {departments.map((d) => (
+                <tr key={d.id} className="hover:bg-slate-50">
+                  <td className="py-3 px-4 font-mono text-xs font-semibold text-slate-900">{d.code}</td>
+                  <td className="py-3 px-4 font-medium text-slate-900 flex items-center gap-2">
+                    <Building2 className="w-4 h-4 text-slate-400" aria-hidden="true" />
+                    <span>{d.name}</span>
+                  </td>
+                  <td className="py-3 px-4 text-slate-600">{d.location || '—'}</td>
+                  <td className="py-3 px-4 text-right font-mono tabular-nums">{d.staff_count || 0}</td>
+                  <td className="py-3 px-4 text-right">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingId(d.id);
+                        setName(d.name);
+                        setCode(d.code);
+                        setHod(d.head_of_department);
+                        setLocation(d.location);
+                      }}
+                      className="px-2.5 py-1 text-xs font-medium text-slate-700 border border-slate-300 rounded hover:bg-slate-100"
+                    >
+                      Edit
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ======================== 4. EQUIPMENT CATEGORIES ========================
+
+export function AdminCategoriesView() {
+  const [categories, setCategories] = useState<EquipmentCategory[]>([]);
+  const [name, setName] = useState('');
+  const [prefix, setPrefix] = useState('');
+  const [description, setDescription] = useState('');
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [error, setError] = useState('');
+
+  async function loadCats() {
+    const res = await apiFetch<{ categories: EquipmentCategory[] }>('/api/admin/categories');
+    setCategories(res.categories);
+  }
+
+  useEffect(() => {
+    void loadCats();
+  }, []);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError('');
+    try {
+      if (editingId) {
+        await apiFetch(`/api/admin/categories/${editingId}`, {
+          method: 'PUT',
+          body: JSON.stringify({ name, code_prefix: prefix, description }),
+        });
+      } else {
+        await apiFetch('/api/admin/categories', {
+          method: 'POST',
+          body: JSON.stringify({ name, code_prefix: prefix, description }),
+        });
+      }
+      setEditingId(null);
+      setName('');
+      setPrefix('');
+      setDescription('');
+      await loadCats();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save category.');
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h2 className="text-xl font-bold text-slate-900">Equipment Categories</h2>
+        <p className="text-sm text-slate-600 mt-0.5">
+          Dynamically configure equipment categories and unique asset code prefixes (e.g., LAP-001, PROJ-001).
+        </p>
+      </div>
+
+      {error && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{error}</div>}
+
+      <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-lg p-5 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
+        <div className="sm:col-span-2">
+          <label className="block text-xs font-medium text-slate-700 mb-1">Category Name</label>
+          <input
+            type="text"
+            required
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="e.g., Barcode Scanners"
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-medium text-slate-700 mb-1">Asset Prefix</label>
+          <input
+            type="text"
+            required
+            value={prefix}
+            onChange={(e) => setPrefix(e.target.value)}
+            placeholder="e.g., SCAN"
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono uppercase"
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-medium text-slate-700 mb-1">Description</label>
+          <input
+            type="text"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Brief description"
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+          />
+        </div>
+        <div className="flex gap-2">
+          <button
+            type="submit"
+            className="flex-1 px-4 py-2 text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md whitespace-nowrap"
+          >
+            {editingId ? 'Update' : 'Add Category'}
+          </button>
+          {editingId && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingId(null);
+                setName('');
+                setPrefix('');
+                setDescription('');
+              }}
+              className="px-3 py-2 text-sm border border-slate-300 rounded-md text-slate-700"
+            >
+              Cancel
+            </button>
+          )}
+        </div>
+      </form>
+
+      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-sm">
+            <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
+              <tr>
+                <th className="py-3 px-4 font-medium">Prefix</th>
+                <th className="py-3 px-4 font-medium">Category Name</th>
+                <th className="py-3 px-4 font-medium">Description</th>
+                <th className="py-3 px-4 font-medium text-right">Models</th>
+                <th className="py-3 px-4 font-medium text-right">Physical Units</th>
+                <th className="py-3 px-4 font-medium text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {categories.map((c) => (
+                <tr key={c.id} className="hover:bg-slate-50">
+                  <td className="py-3 px-4 font-mono text-xs font-semibold text-slate-900">{c.code_prefix}</td>
+                  <td className="py-3 px-4 font-medium text-slate-900 flex items-center gap-2">
+                    <Layers className="w-4 h-4 text-slate-400" aria-hidden="true" />
+                    <span>{c.name}</span>
+                  </td>
+                  <td className="py-3 px-4 text-slate-600">{c.description || '—'}</td>
+                  <td className="py-3 px-4 text-right font-mono tabular-nums">{c.model_count || 0}</td>
+                  <td className="py-3 px-4 text-right font-mono tabular-nums">{c.unit_count || 0}</td>
+                  <td className="py-3 px-4 text-right">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingId(c.id);
+                        setName(c.name);
+                        setPrefix(c.code_prefix);
+                        setDescription(c.description);
+                      }}
+                      className="px-2.5 py-1 text-xs font-medium text-slate-700 border border-slate-300 rounded hover:bg-slate-100"
+                    >
+                      Edit
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ======================== 5. EQUIPMENT INVENTORY ========================
+
+export function AdminInventoryView() {
+  const [models, setModels] = useState<EquipmentModel[]>([]);
+  const [units, setUnits] = useState<EquipmentUnit[]>([]);
+  const [categories, setCategories] = useState<EquipmentCategory[]>([]);
+  const [tab, setTab] = useState<'units' | 'models'>('units');
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+
+  // Add model modal/form
+  const [showModelForm, setShowModelForm] = useState(false);
+  const [modelForm, setModelForm] = useState({ category_id: '', name: '', brand: '', model: '', description: '' });
+
+  // Add unit form
+  const [showUnitForm, setShowUnitForm] = useState(false);
+  const [unitForm, setUnitForm] = useState({
+    equipment_id: '',
+    quantity: '1',
+    asset_code: '',
+    serial_number: '',
+    acquisition_date: new Date().toISOString().slice(0, 10),
+    physical_condition: 'GOOD',
+    current_location: 'IT Equipment Store',
+    notes: '',
+  });
+
+  // Edit unit modal
+  const [editingUnit, setEditingUnit] = useState<EquipmentUnit | null>(null);
+
+  async function loadAll() {
+    const [eqRes, catRes] = await Promise.all([
+      apiFetch<{ models: EquipmentModel[]; units: EquipmentUnit[] }>('/api/admin/equipment'),
+      apiFetch<{ categories: EquipmentCategory[] }>('/api/admin/categories'),
+    ]);
+    setModels(eqRes.models);
+    setUnits(eqRes.units);
+    setCategories(catRes.categories);
+    if (!modelForm.category_id && catRes.categories[0]) {
+      setModelForm((prev) => ({ ...prev, category_id: String(catRes.categories[0].id) }));
+    }
+    if (!unitForm.equipment_id && eqRes.models[0]) {
+      setUnitForm((prev) => ({ ...prev, equipment_id: String(eqRes.models[0].id) }));
+    }
+  }
+
+  useEffect(() => {
+    void loadAll();
+  }, []);
+
+  async function suggestNextCode(equipmentId: string) {
+    if (!equipmentId) return;
+    try {
+      const res = await apiFetch<{ nextCode: string }>(`/api/admin/units/next-code?equipmentId=${equipmentId}`);
+      setUnitForm((prev) => ({ ...prev, asset_code: res.nextCode }));
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleAddModel(e: React.FormEvent) {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+    try {
+      const created = await apiFetch<{ id: number }>('/api/admin/equipment', {
+        method: 'POST',
+        body: JSON.stringify(modelForm),
+      });
+      setSuccess(`Registered equipment catalog item "${modelForm.name}".`);
+      setShowModelForm(false);
+      setModelForm({ category_id: categories[0] ? String(categories[0].id) : '', name: '', brand: '', model: '', description: '' });
+      await loadAll();
+      setUnitForm((prev) => ({ ...prev, equipment_id: String(created.id) }));
+      void suggestNextCode(String(created.id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to register equipment model.');
+    }
+  }
+
+  async function handleAddUnits(e: React.FormEvent) {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+    try {
+      const res = await apiFetch<{ assetCodes: string[] }>('/api/admin/units', {
+        method: 'POST',
+        body: JSON.stringify(unitForm),
+      });
+      setSuccess(`Registered physical unit(s): ${res.assetCodes.join(', ')}`);
+      setShowUnitForm(false);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to register physical unit.');
+    }
+  }
+
+  async function handleUpdateUnit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingUnit) return;
+    setError('');
+    setSuccess('');
+    try {
+      await apiFetch(`/api/admin/units/${editingUnit.id}`, {
+        method: 'PUT',
+        body: JSON.stringify(editingUnit),
+      });
+      setSuccess(`Updated unit ${editingUnit.asset_code}.`);
+      setEditingUnit(null);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update unit.');
+    }
+  }
+
+  const filteredUnits = units.filter((u) => {
+    if (statusFilter && u.status !== statusFilter) return false;
+    const hay = `${u.asset_code} ${u.equipment_name} ${u.category_name} ${u.serial_number} ${u.current_holder_name || ''}`.toLowerCase();
+    return hay.includes(search.toLowerCase());
+  });
+
+  const filteredModels = models.filter((m) => {
+    const hay = `${m.name} ${m.brand} ${m.model} ${m.category_name}`.toLowerCase();
+    return hay.includes(search.toLowerCase());
+  });
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900">Equipment Inventory &amp; Physical Units</h2>
+          <p className="text-sm text-slate-600 mt-0.5">
+            Register equipment catalog types and individually tracked physical asset units (e.g., LAP-001, PROJ-001).
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setShowModelForm((v) => !v);
+              setShowUnitForm(false);
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            <span>New Catalog Item</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowUnitForm((v) => !v);
+              setShowModelForm(false);
+              if (unitForm.equipment_id) void suggestNextCode(unitForm.equipment_id);
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            <span>Register Physical Unit(s)</span>
+          </button>
+        </div>
+      </div>
+
+      {error && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{error}</div>}
+      {success && <div className="rounded-md bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800">{success}</div>}
+
+      {showModelForm && (
+        <form onSubmit={handleAddModel} className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+          <h3 className="text-base font-semibold text-slate-900 border-b border-slate-200 pb-3">
+            Register Equipment Catalog Model
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Category</label>
+              <select
+                required
+                value={modelForm.category_id}
+                onChange={(e) => setModelForm({ ...modelForm, category_id: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+              >
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.code_prefix})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Equipment Name</label>
+              <input
+                type="text"
+                required
+                placeholder="e.g., Dell Latitude 5440 Laptop"
+                value={modelForm.name}
+                onChange={(e) => setModelForm({ ...modelForm, name: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Brand</label>
+              <input
+                type="text"
+                placeholder="e.g., Dell, Epson, Anker"
+                value={modelForm.brand}
+                onChange={(e) => setModelForm({ ...modelForm, brand: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Model</label>
+              <input
+                type="text"
+                placeholder="e.g., Latitude 5440"
+                value={modelForm.model}
+                onChange={(e) => setModelForm({ ...modelForm, model: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Description / Specifications</label>
+            <input
+              type="text"
+              value={modelForm.description}
+              onChange={(e) => setModelForm({ ...modelForm, description: e.target.value })}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setShowModelForm(false)} className="px-4 py-2 text-sm border border-slate-300 rounded-md">
+              Cancel
+            </button>
+            <button type="submit" className="px-4 py-2 text-sm font-semibold text-white bg-[#0B1F3A] rounded-md">
+              Save Catalog Item
+            </button>
+          </div>
+        </form>
+      )}
+
+      {showUnitForm && (
+        <form onSubmit={handleAddUnits} className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+          <h3 className="text-base font-semibold text-slate-900 border-b border-slate-200 pb-3">
+            Add Physical Equipment Unit(s) with Unique Asset Codes
+          </h3>
+          {models.length === 0 ? (
+            <div className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded p-3">
+              Please create an Equipment Catalog Item first before registering physical units.
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Equipment Catalog Item</label>
+                  <select
+                    required
+                    value={unitForm.equipment_id}
+                    onChange={(e) => {
+                      setUnitForm({ ...unitForm, equipment_id: e.target.value });
+                      void suggestNextCode(e.target.value);
+                    }}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                  >
+                    {models.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} ({m.category_name})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Quantity to Register</label>
+                  <input
+                    type="number"
+                    required
+                    min={1}
+                    max={50}
+                    value={unitForm.quantity}
+                    onChange={(e) => setUnitForm({ ...unitForm, quantity: e.target.value })}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Asset Code {Number(unitForm.quantity) > 1 ? '(auto-generated sequentially)' : '(unique)'}
+                  </label>
+                  <input
+                    type="text"
+                    disabled={Number(unitForm.quantity) > 1}
+                    value={Number(unitForm.quantity) > 1 ? 'Auto-generated sequential codes' : unitForm.asset_code}
+                    onChange={(e) => setUnitForm({ ...unitForm, asset_code: e.target.value })}
+                    placeholder="e.g., LAP-001"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono uppercase disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Serial Number (for single unit)</label>
+                  <input
+                    type="text"
+                    disabled={Number(unitForm.quantity) > 1}
+                    value={unitForm.serial_number}
+                    onChange={(e) => setUnitForm({ ...unitForm, serial_number: e.target.value })}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Physical Condition</label>
+                  <select
+                    value={unitForm.physical_condition}
+                    onChange={(e) => setUnitForm({ ...unitForm, physical_condition: e.target.value })}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                  >
+                    <option value="EXCELLENT">Excellent</option>
+                    <option value="GOOD">Good</option>
+                    <option value="FAIR">Fair</option>
+                    <option value="POOR">Poor</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Storage Location</label>
+                  <input
+                    type="text"
+                    value={unitForm.current_location}
+                    onChange={(e) => setUnitForm({ ...unitForm, current_location: e.target.value })}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setShowUnitForm(false)} className="px-4 py-2 text-sm border border-slate-300 rounded-md">
+                  Cancel
+                </button>
+                <button type="submit" className="px-4 py-2 text-sm font-semibold text-white bg-[#0B1F3A] rounded-md">
+                  Register Unit(s)
+                </button>
+              </div>
+            </>
+          )}
+        </form>
+      )}
+
+      {/* Filter & View Switcher */}
+      <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md border border-slate-200">
+          <button
+            type="button"
+            onClick={() => setTab('units')}
+            className={`px-3 py-1.5 text-xs font-semibold rounded whitespace-nowrap ${
+              tab === 'units' ? 'bg-white text-[#0B1F3A] shadow-sm' : 'text-slate-600'
+            }`}
+          >
+            Physical Units ({units.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('models')}
+            className={`px-3 py-1.5 text-xs font-semibold rounded whitespace-nowrap ${
+              tab === 'models' ? 'bg-white text-[#0B1F3A] shadow-sm' : 'text-slate-600'
+            }`}
+          >
+            Catalog Models ({models.length})
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 flex-1 justify-end">
+          <div className="relative min-w-[240px]">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search asset code, name, holder..."
+              className="w-full pl-9 pr-3 py-1.5 text-sm border border-slate-300 rounded-md"
+            />
+          </div>
+          {tab === 'units' && (
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="px-3 py-1.5 text-sm border border-slate-300 rounded-md bg-white"
+            >
+              <option value="">All Statuses</option>
+              <option value="AVAILABLE">Available</option>
+              <option value="RESERVED">Reserved</option>
+              <option value="BORROWED">Borrowed</option>
+              <option value="UNDER_MAINTENANCE">Under Maintenance</option>
+              <option value="DAMAGED">Damaged</option>
+              <option value="RETIRED">Retired</option>
+              <option value="LOST">Lost</option>
+            </select>
+          )}
+        </div>
+      </div>
+
+      {tab === 'units' ? (
+        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          {filteredUnits.length === 0 ? (
+            <div className="p-10 text-center text-sm text-slate-500">
+              No physical equipment units match your filter. Click &ldquo;Register Physical Unit(s)&rdquo; to add assets.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th className="py-3 px-4 font-medium">Asset Code</th>
+                    <th className="py-3 px-4 font-medium">Equipment</th>
+                    <th className="py-3 px-4 font-medium">Category</th>
+                    <th className="py-3 px-4 font-medium">Serial #</th>
+                    <th className="py-3 px-4 font-medium">Condition</th>
+                    <th className="py-3 px-4 font-medium">Custody / Location</th>
+                    <th className="py-3 px-4 font-medium">Status</th>
+                    <th className="py-3 px-4 font-medium text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {filteredUnits.map((u) => (
+                    <tr key={u.id} className="hover:bg-slate-50">
+                      <td className="py-3 px-4 font-mono font-semibold text-slate-900">{u.asset_code}</td>
+                      <td className="py-3 px-4">
+                        <div className="font-medium text-slate-900">{u.equipment_name}</div>
+                        <div className="text-xs text-slate-500">{[u.brand, u.model].filter(Boolean).join(' ')}</div>
+                      </td>
+                      <td className="py-3 px-4 text-slate-700">{u.category_name}</td>
+                      <td className="py-3 px-4 font-mono text-xs text-slate-600">{u.serial_number || '—'}</td>
+                      <td className="py-3 px-4">
+                        <StatusTag status={u.physical_condition} />
+                      </td>
+                      <td className="py-3 px-4 text-xs text-slate-700">
+                        {u.current_holder_name ? (
+                          <div>
+                            <div className="font-medium text-slate-900">{u.current_holder_name}</div>
+                            <div className="text-slate-500">{u.current_holder_department}</div>
+                          </div>
+                        ) : (
+                          u.current_location
+                        )}
+                      </td>
+                      <td className="py-3 px-4">
+                        <StatusTag status={u.status} />
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <button
+                          type="button"
+                          onClick={() => setEditingUnit(u)}
+                          className="px-2.5 py-1 text-xs font-medium text-slate-700 border border-slate-300 rounded hover:bg-slate-100"
+                        >
+                          Edit
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-sm">
+              <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
+                <tr>
+                  <th className="py-3 px-4 font-medium">Equipment Model</th>
+                  <th className="py-3 px-4 font-medium">Category</th>
+                  <th className="py-3 px-4 font-medium text-right">Total</th>
+                  <th className="py-3 px-4 font-medium text-right">Available</th>
+                  <th className="py-3 px-4 font-medium text-right">Reserved</th>
+                  <th className="py-3 px-4 font-medium text-right">Borrowed</th>
+                  <th className="py-3 px-4 font-medium text-right">Maint / Damaged</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {filteredModels.map((m) => (
+                  <tr key={m.id} className="hover:bg-slate-50">
+                    <td className="py-3 px-4">
+                      <div className="font-medium text-slate-900">{m.name}</div>
+                      <div className="text-xs text-slate-500">{[m.brand, m.model].filter(Boolean).join(' · ') || '—'}</div>
+                    </td>
+                    <td className="py-3 px-4 text-slate-700">{m.category_name}</td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums">{m.total_units || 0}</td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-emerald-700 font-semibold">
+                      {m.available_units || 0}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-amber-700">{m.reserved_units || 0}</td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums">{m.borrowed_units || 0}</td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-red-700">
+                      {(m.maintenance_units || 0) + (m.damaged_units || 0)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {editingUnit && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true">
+          <form onSubmit={handleUpdateUnit} className="w-full max-w-lg bg-white border border-slate-200 rounded-lg shadow-lg p-6 space-y-4">
+            <h3 className="text-base font-semibold text-slate-900 border-b border-slate-200 pb-3">
+              Edit Physical Unit: {editingUnit.asset_code}
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Asset Code</label>
+                <input
+                  type="text"
+                  required
+                  value={editingUnit.asset_code}
+                  onChange={(e) => setEditingUnit({ ...editingUnit, asset_code: e.target.value })}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono uppercase"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Serial Number</label>
+                <input
+                  type="text"
+                  value={editingUnit.serial_number}
+                  onChange={(e) => setEditingUnit({ ...editingUnit, serial_number: e.target.value })}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Physical Condition</label>
+                <select
+                  value={editingUnit.physical_condition}
+                  onChange={(e) =>
+                    setEditingUnit({
+                      ...editingUnit,
+                      physical_condition: e.target.value as EquipmentUnit['physical_condition'],
+                    })
+                  }
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                >
+                  <option value="EXCELLENT">Excellent</option>
+                  <option value="GOOD">Good</option>
+                  <option value="FAIR">Fair</option>
+                  <option value="POOR">Poor</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Status</label>
+                <select
+                  value={editingUnit.status}
+                  disabled={editingUnit.status === 'BORROWED' || editingUnit.status === 'RESERVED'}
+                  onChange={(e) =>
+                    setEditingUnit({ ...editingUnit, status: e.target.value as EquipmentUnit['status'] })
+                  }
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white disabled:bg-slate-100"
+                >
+                  <option value="AVAILABLE">Available</option>
+                  <option value="UNDER_MAINTENANCE">Under Maintenance</option>
+                  <option value="DAMAGED">Damaged</option>
+                  <option value="RETIRED">Retired</option>
+                  <option value="LOST">Lost</option>
+                  {(editingUnit.status === 'BORROWED' || editingUnit.status === 'RESERVED') && (
+                    <option value={editingUnit.status}>{editingUnit.status}</option>
+                  )}
+                </select>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-700 mb-1">Location</label>
+                <input
+                  type="text"
+                  value={editingUnit.current_location}
+                  onChange={(e) => setEditingUnit({ ...editingUnit, current_location: e.target.value })}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditingUnit(null)} className="px-4 py-2 text-sm border border-slate-300 rounded-md">
+                Cancel
+              </button>
+              <button type="submit" className="px-4 py-2 text-sm font-semibold text-white bg-[#0B1F3A] rounded-md">
+                Save Changes
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
