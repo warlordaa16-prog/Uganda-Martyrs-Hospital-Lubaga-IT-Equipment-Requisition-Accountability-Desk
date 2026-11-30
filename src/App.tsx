@@ -138,6 +138,13 @@ export default function App() {
   const sidebarContent = (
     <div className="h-full flex flex-col bg-[#0B1F3A] text-white">
       <div className="px-5 py-5 border-b border-white/10">
+        <div className="w-14 h-14 rounded-full bg-white p-0.5 shadow-sm mb-3 overflow-hidden">
+          <img
+            src="/assets/aistudio/Screenshot_2026-11-18_124954_3c9fb603.png"
+            alt="Lubaga Hospital Logo"
+            className="w-full h-full rounded-full object-cover object-[42%_50%] scale-[1.03]"
+          />
+        </div>
         <div className="text-[11px] font-medium uppercase tracking-wider text-slate-300">
           Lubaga Hospital IT Desk
         </div>

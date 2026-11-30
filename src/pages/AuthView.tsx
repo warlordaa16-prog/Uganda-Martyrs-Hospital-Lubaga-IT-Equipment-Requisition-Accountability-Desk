@@ -1,4 +1,4 @@
-import { Copy, Fingerprint, KeyRound, Lock, ShieldCheck } from 'lucide-react';
+import { Copy, Fingerprint, KeyRound, Lock } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { apiFetch, setAccessToken } from '../lib/api';
 import {
@@ -132,8 +132,15 @@ export function AuthView({
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex flex-col lg:flex-row">
       {/* Left Institutional Panel */}
-      <div className="lg:w-[44%] bg-[#0B1F3A] text-white p-8 lg:p-12 flex flex-col justify-between">
+      <div className="lg:w-[44%] bg-[#0B1F3A] text-white p-8 lg:p-12 flex flex-col justify-center">
         <div>
+          <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-white p-1 shadow-md mb-6 overflow-hidden">
+            <img
+              src="/assets/aistudio/Screenshot_2026-11-18_124954_3c9fb603.png"
+              alt="Uganda Martyrs' Hospital Lubaga Logo"
+              className="w-full h-full rounded-full object-cover object-[42%_50%] scale-[1.03]"
+            />
+          </div>
           <div className="text-xs font-medium tracking-wider uppercase text-slate-300">
             Uganda Martyrs&apos; Hospital Lubaga
           </div>
@@ -141,29 +148,8 @@ export function AuthView({
             IT Equipment Requisition &amp; Accountability Desk
           </h1>
           <p className="mt-4 text-sm text-slate-300 leading-relaxed max-w-md">
-            Centralized digital control for hospital IT inventory, staff equipment requisitions, concurrency-safe unit reservations, physical issuance tracking, and return accountability.
+            Centralized digital control for hospital IT inventory, staff equipment requisitions, unit reservations, physical issuance tracking, and return accountability.
           </p>
-        </div>
-
-        <div className="mt-10 border-t border-white/15 pt-6 space-y-4 text-sm text-slate-300">
-          <div className="flex items-start gap-3">
-            <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
-            <div>
-              <div className="font-medium text-white">No Pre-Seeded Demo Accounts</div>
-              <div className="text-xs text-slate-300 mt-0.5">
-                Access is strictly provisioned by the IT Administrator. Staff accounts require an individual password update on first login.
-              </div>
-            </div>
-          </div>
-          <div className="flex items-start gap-3">
-            <Fingerprint className="w-5 h-5 text-sky-300 shrink-0 mt-0.5" aria-hidden="true" />
-            <div>
-              <div className="font-medium text-white">FIDO2 / WebAuthn Biometric Security</div>
-              <div className="text-xs text-slate-300 mt-0.5">
-                Hardware-backed Touch ID, Face ID, Windows Hello, and security key verification with replay-protected counters.
-              </div>
-            </div>
-          </div>
         </div>
       </div>
 
