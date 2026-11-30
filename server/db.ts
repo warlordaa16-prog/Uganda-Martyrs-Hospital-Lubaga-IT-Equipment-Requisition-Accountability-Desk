@@ -1,16 +1,39 @@
 import Database from 'better-sqlite3';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 
-const defaultDbPath = path.resolve(process.cwd(), 'data', 'lubaga_it_equipment.db');
-const dbPath = process.env.DB_PATH ? path.resolve(process.cwd(), process.env.DB_PATH) : defaultDbPath;
+function resolveDbPath(): string {
+  if (process.env.DB_PATH) {
+    const customPath = path.resolve(process.cwd(), process.env.DB_PATH);
+    fs.mkdirSync(path.dirname(customPath), { recursive: true });
+    return customPath;
+  }
 
-fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    return path.join(os.tmpdir(), 'lubaga_it_equipment.db');
+  }
+
+  const defaultDbPath = path.resolve(process.cwd(), 'data', 'lubaga_it_equipment.db');
+  try {
+    fs.mkdirSync(path.dirname(defaultDbPath), { recursive: true });
+    fs.accessSync(path.dirname(defaultDbPath), fs.constants.W_OK);
+    return defaultDbPath;
+  } catch {
+    return path.join(os.tmpdir(), 'lubaga_it_equipment.db');
+  }
+}
+
+const dbPath = resolveDbPath();
 
 export const db = new Database(dbPath);
 
 db.pragma('foreign_keys = ON');
-db.pragma('journal_mode = WAL');
+try {
+  db.pragma('journal_mode = WAL');
+} catch {
+  // Fallback when filesystem does not support WAL sidecar files
+}
 db.pragma('busy_timeout = 5000');
 
 export function initDatabase(): void {
