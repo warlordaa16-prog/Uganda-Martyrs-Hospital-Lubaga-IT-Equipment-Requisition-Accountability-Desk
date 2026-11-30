@@ -25,6 +25,7 @@ import type { Department, UserProfile } from '../types';
 interface SetupStatus {
   initialized: boolean;
   hasAdmin: boolean;
+  hasStaff?: boolean;
   totalUsers: number;
   departments: Department[];
 }
@@ -92,7 +93,7 @@ export function AuthView({
       setSetupStatus(status);
       setCapability(cap);
 
-      if (!status.initialized) {
+      if (status.hasStaff === false || !status.initialized) {
         setStaffMode('register');
       }
 

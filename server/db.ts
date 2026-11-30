@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3';
+import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -311,6 +312,48 @@ export function initDatabase(): void {
   const insertSetting = db.prepare('INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)');
   for (const [k, v] of Object.entries(settingsDefaults)) {
     insertSetting.run(k, v);
+  }
+
+  // Ensure the default IT Administrator account exists when no ADMIN user is present
+  const adminCount = (db.prepare("SELECT COUNT(*) as cnt FROM users WHERE role = 'ADMIN'").get() as { cnt: number }).cnt;
+  if (adminCount === 0) {
+    const defaultAdminEmail = (process.env.DEFAULT_ADMIN_EMAIL || 'hn@lubagahospital.org').trim().toLowerCase();
+    const defaultAdminPassword = process.env.DEFAULT_ADMIN_PASSWORD || 'HNITAdmin';
+    const existingAccount = db
+      .prepare('SELECT id FROM users WHERE LOWER(email) = ? OR LOWER(username) = ? LIMIT 1')
+      .get(defaultAdminEmail, 'hn') as { id: number } | undefined;
+
+    if (!existingAccount) {
+      const itDept = db.prepare("SELECT id FROM departments WHERE code = 'IT' LIMIT 1").get() as
+        | { id: number }
+        | undefined;
+      const fallbackDept = db.prepare('SELECT id FROM departments ORDER BY id ASC LIMIT 1').get() as
+        | { id: number }
+        | undefined;
+      const deptId = itDept?.id || fallbackDept?.id;
+
+      if (deptId) {
+        const salt = crypto.randomBytes(16).toString('hex');
+        const derived = crypto.scryptSync(defaultAdminPassword, salt, 64).toString('hex');
+        const passwordHash = `scrypt:${salt}:${derived}`;
+
+        db.prepare(`
+          INSERT INTO users (
+            staff_number, full_name, department_id, job_title, email, telephone,
+            username, password_hash, role, is_active, must_change_password
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ADMIN', 1, 0)
+        `).run(
+          'LUB-IT-001',
+          'IT Administrator',
+          deptId,
+          'IT Systems Administrator',
+          defaultAdminEmail,
+          '+256 414 000 000',
+          'hn',
+          passwordHash
+        );
+      }
+    }
   }
 }
 

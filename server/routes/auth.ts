@@ -85,12 +85,14 @@ function getUserPayload(userId: number) {
 router.get('/setup-status', (_req, res) => {
   const row = db.prepare('SELECT COUNT(*) as cnt FROM users').get() as { cnt: number };
   const adminRow = db.prepare("SELECT COUNT(*) as cnt FROM users WHERE role = 'ADMIN'").get() as { cnt: number };
+  const staffRow = db.prepare("SELECT COUNT(*) as cnt FROM users WHERE role = 'STAFF'").get() as { cnt: number };
   const departments = db
     .prepare('SELECT id, name, code FROM departments WHERE is_active = 1 ORDER BY name ASC')
     .all();
   res.json({
     initialized: row.cnt > 0,
     hasAdmin: adminRow.cnt > 0,
+    hasStaff: staffRow.cnt > 0,
     totalUsers: row.cnt,
     departments,
   });
