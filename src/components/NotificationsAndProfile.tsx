@@ -321,7 +321,7 @@ export function ProfileAndSecurityView({
               <input
                 type="password"
                 required
-                minLength={8}
+                minLength={6}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]"
@@ -332,14 +332,14 @@ export function ProfileAndSecurityView({
               <input
                 type="password"
                 required
-                minLength={8}
+                minLength={6}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]"
               />
             </div>
             <p className="text-xs text-slate-500">
-              Minimum 8 characters with uppercase, lowercase, and numeric characters.
+              Minimum 6 characters.
             </p>
             <button
               type="submit"

@@ -4,6 +4,8 @@ import {
   CheckCircle2,
   ClipboardList,
   Copy,
+  Eye,
+  EyeOff,
   Fingerprint,
   KeyRound,
   Lock,
@@ -52,6 +54,7 @@ export function AuthView({
   // Sign-in state
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [successNotice, setSuccessNotice] = useState('');
@@ -93,10 +96,6 @@ export function AuthView({
       setSetupStatus(status);
       setCapability(cap);
 
-      if (status.hasStaff === false || !status.initialized) {
-        setStaffMode('register');
-      }
-
       if (status.departments.length > 0) {
         const itDept = status.departments.find((d) => d.code === 'IT') || status.departments[0];
         const staffDefaultDept = status.departments.find((d) => d.code === 'OPD') || status.departments[0];
@@ -122,6 +121,7 @@ export function AuthView({
     setError('');
     setSuccessNotice('');
     setPassword('');
+    setShowPassword(false);
   }
 
   function switchStaffMode(nextMode: StaffMode) {
@@ -298,7 +298,7 @@ export function AuthView({
           <form onSubmit={(e) => void handlePasswordLogin(e, targetPortal)} className="mt-5 space-y-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                {isAdminPortal ? 'Administrator Username or Email' : 'Username or Official Email'}
+                {isAdminPortal ? 'Administrator Email or Username' : 'Username or Email'}
               </label>
               <input
                 type="text"
@@ -306,22 +306,32 @@ export function AuthView({
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 autoComplete="username"
-                placeholder={isAdminPortal ? 'Enter administrator username' : 'Enter your username or email'}
+                placeholder={isAdminPortal ? 'Enter administrator email or username' : 'Enter your username or email'}
                 className="w-full h-11 px-3.5 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB] focus:border-[#2563EB]"
               />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">Password</label>
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="current-password"
-                placeholder="Enter your password"
-                className="w-full h-11 px-3.5 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB] focus:border-[#2563EB]"
-              />
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="current-password"
+                  placeholder="Enter your password"
+                  className="w-full h-11 pl-3.5 pr-10 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB] focus:border-[#2563EB]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute inset-y-0 right-0 px-3 flex items-center text-slate-500 hover:text-slate-800"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
 
             <button
@@ -332,10 +342,10 @@ export function AuthView({
               <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>
                 {submitting
-                  ? 'Authenticating...'
+                  ? 'Signing in...'
                   : isAdminPortal
                     ? 'Sign In to IT Admin Portal'
-                    : 'Sign In to Staff Portal'}
+                    : 'Sign In'}
               </span>
             </button>
           </form>
@@ -498,24 +508,7 @@ export function AuthView({
           {/* Right Portal Card */}
           <div id="portal-card" className="lg:col-span-6">
             <div className="w-full max-w-xl lg:ml-auto bg-white border border-white/20 rounded-xl shadow-[0_24px_64px_-16px_rgba(99,102,241,0.4)] overflow-hidden">
-              {loadingStatus ? (
-                <div className="p-8 py-16 text-center text-sm text-slate-500">
-                  Loading hospital portal...
-                </div>
-              ) : loadError ? (
-                <div className="p-6 sm:p-8 space-y-4">
-                  <div className="rounded-lg bg-red-50 border border-red-200 p-4 text-sm text-red-800">
-                    {loadError}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void loadStatus()}
-                    className="px-4 py-2 bg-[#2563EB] text-white text-sm font-semibold rounded-lg hover:bg-[#1D4ED8]"
-                  >
-                    Retry Connection
-                  </button>
-                </div>
-              ) : portal === 'STAFF' ? (
+              {portal === 'STAFF' ? (
                 <div className="p-6 sm:p-8">
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
                     <div>
@@ -569,6 +562,18 @@ export function AuthView({
                     </div>
                   ) : (
                     <div className="mt-5">
+                      {loadError && (
+                        <div className="mb-4 rounded-lg bg-red-50 border border-red-200 p-3.5 text-sm text-red-800 flex items-center justify-between gap-3">
+                          <span>{loadError}</span>
+                          <button
+                            type="button"
+                            onClick={() => void loadStatus()}
+                            className="px-3 py-1 bg-white border border-red-300 rounded text-xs font-semibold text-red-800 hover:bg-red-100 shrink-0"
+                          >
+                            Retry
+                          </button>
+                        </div>
+                      )}
                       {error && (
                         <div className="mb-4 rounded-lg bg-red-50 border border-red-200 p-3.5 text-sm text-red-800">
                           {error}
@@ -606,10 +611,12 @@ export function AuthView({
                             <label className="block text-xs font-semibold text-slate-700 mb-1">Department</label>
                             <select
                               required
+                              disabled={loadingStatus && !setupStatus}
                               value={registerForm.department_id}
                               onChange={(e) => setRegisterForm({ ...registerForm, department_id: e.target.value })}
                               className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                             >
+                              {!setupStatus && <option value="">Loading departments...</option>}
                               {setupStatus?.departments.map((dept) => (
                                 <option key={dept.id} value={dept.id}>
                                   {dept.name}
@@ -675,8 +682,8 @@ export function AuthView({
                             <input
                               type="password"
                               required
-                              minLength={8}
-                              placeholder="Min. 8 chars (A-z, 0-9)"
+                              minLength={6}
+                              placeholder="At least 6 characters"
                               value={registerForm.password}
                               onChange={(e) => setRegisterForm({ ...registerForm, password: e.target.value })}
                               className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
@@ -687,7 +694,7 @@ export function AuthView({
                             <input
                               type="password"
                               required
-                              minLength={8}
+                              minLength={6}
                               placeholder="Re-enter password"
                               value={registerForm.confirm_password}
                               onChange={(e) => setRegisterForm({ ...registerForm, confirm_password: e.target.value })}
@@ -739,7 +746,7 @@ export function AuthView({
                     <div>
                       <h2 className="text-lg font-bold tracking-tight text-white">IT Administrator</h2>
                       <p className="text-xs text-slate-300 mt-0.5">
-                        {setupStatus?.hasAdmin
+                        {setupStatus?.hasAdmin !== false
                           ? 'Enter your administrator credentials or use biometrics to sign in.'
                           : 'Enter your IT Administrator details to activate the console.'}
                       </p>
@@ -748,7 +755,7 @@ export function AuthView({
                   </div>
 
                   <div className="p-6 sm:p-8">
-                    {setupStatus?.hasAdmin ? (
+                    {setupStatus?.hasAdmin !== false ? (
                       <div>
                         {renderSignInForm('ADMIN')}
                         <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between gap-3 text-xs text-slate-500">
@@ -870,8 +877,8 @@ export function AuthView({
                               <input
                                 type="password"
                                 required
-                                minLength={8}
-                                placeholder="Min. 8 chars (A-z, 0-9)"
+                                minLength={6}
+                                placeholder="At least 6 characters"
                                 value={adminForm.password}
                                 onChange={(e) => setAdminForm({ ...adminForm, password: e.target.value })}
                                 className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
@@ -882,7 +889,7 @@ export function AuthView({
                               <input
                                 type="password"
                                 required
-                                minLength={8}
+                                minLength={6}
                                 placeholder="Re-enter password"
                                 value={adminForm.confirm_password}
                                 onChange={(e) => setAdminForm({ ...adminForm, confirm_password: e.target.value })}
@@ -1145,7 +1152,7 @@ export function ForcePasswordChangeView({
                   <input
                     type="password"
                     required
-                    minLength={8}
+                    minLength={6}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
@@ -1156,7 +1163,7 @@ export function ForcePasswordChangeView({
                   <input
                     type="password"
                     required
-                    minLength={8}
+                    minLength={6}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
@@ -1164,7 +1171,7 @@ export function ForcePasswordChangeView({
                 </div>
               </div>
               <p className="text-xs text-slate-500">
-                Use at least 8 characters with uppercase, lowercase, and numeric characters.
+                Use at least 6 characters.
               </p>
               <button
                 type="submit"

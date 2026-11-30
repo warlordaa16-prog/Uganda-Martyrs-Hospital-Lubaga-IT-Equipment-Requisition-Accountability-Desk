@@ -24,7 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
-import { apiFetch, setAccessToken } from './lib/api';
+import { apiFetch, getAccessToken, setAccessToken } from './lib/api';
 import { AdminWorkspace, type AdminSection } from './pages/AdminWorkspace';
 import { AuthView, ForcePasswordChangeView } from './pages/AuthView';
 import { StaffWorkspace, type StaffSection } from './pages/StaffWorkspace';
@@ -70,9 +70,39 @@ const STAFF_NAV: Array<NavItem<StaffSection>> = [
 
 export default function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [checkingSession, setCheckingSession] = useState<boolean>(() => Boolean(getAccessToken()));
   const [adminSection, setAdminSection] = useState<AdminSection>('dashboard');
   const [staffSection, setStaffSection] = useState<StaffSection>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    const existingToken = getAccessToken();
+    if (!existingToken) {
+      setCheckingSession(false);
+      return;
+    }
+    let cancelled = false;
+    apiFetch<{ user: UserProfile }>('/api/auth/me')
+      .then((res) => {
+        if (!cancelled) {
+          setUser(res.user);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAccessToken(null);
+          setUser(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setCheckingSession(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!user) return;
@@ -97,6 +127,14 @@ export default function App() {
     setUser(null);
     setAdminSection('dashboard');
     setStaffSection('dashboard');
+  }
+
+  if (checkingSession) {
+    return (
+      <div className="min-h-screen bg-[#0B0B14] flex items-center justify-center p-6">
+        <div className="text-sm text-slate-300">Restoring session...</div>
+      </div>
+    );
   }
 
   if (!user) {

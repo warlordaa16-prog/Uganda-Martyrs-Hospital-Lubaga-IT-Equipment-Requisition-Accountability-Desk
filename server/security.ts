@@ -177,11 +177,8 @@ export function requireAdmin(req: AuthenticatedRequest, res: Response, next: Nex
 }
 
 export function validatePasswordStrength(password: string): string | null {
-  if (typeof password !== 'string' || password.length < 8) {
-    return 'Password must be at least 8 characters long.';
-  }
-  if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)) {
-    return 'Password must include uppercase, lowercase, and numeric characters.';
+  if (typeof password !== 'string' || password.length < 6) {
+    return 'Password must be at least 6 characters long.';
   }
   return null;
 }

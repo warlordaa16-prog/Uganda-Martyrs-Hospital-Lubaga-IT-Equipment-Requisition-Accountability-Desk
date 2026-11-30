@@ -1,7 +1,31 @@
-let accessToken: string | null = null;
+const SESSION_STORAGE_KEY = 'lubaga_it_session_token';
+
+function readStoredToken(): string | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage.getItem(SESSION_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage access errors in restricted contexts
+  }
+  return null;
+}
+
+let accessToken: string | null = readStoredToken();
 
 export function setAccessToken(token: string | null): void {
   accessToken = token;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      if (token) {
+        window.localStorage.setItem(SESSION_STORAGE_KEY, token);
+      } else {
+        window.localStorage.removeItem(SESSION_STORAGE_KEY);
+      }
+    }
+  } catch {
+    // Ignore storage access errors in restricted contexts
+  }
 }
 
 export function getAccessToken(): string | null {

@@ -433,12 +433,6 @@ router.post('/login', (req, res) => {
     });
     return;
   }
-  if (requestedPortal === 'STAFF' && user.role !== 'STAFF') {
-    res.status(403).json({
-      error: 'IT Administrator accounts must sign in through the IT Administrator Portal.',
-    });
-    return;
-  }
 
   clearIpRateLimit(ip);
   db.prepare(`
@@ -753,10 +747,6 @@ router.post('/webauthn/login-options', async (req, res) => {
       res.status(403).json({ error: 'This portal is reserved for IT Administrators. Please use the Hospital Staff Portal.' });
       return;
     }
-    if (requestedPortal === 'STAFF' && user.role !== 'STAFF') {
-      res.status(403).json({ error: 'IT Administrator accounts must sign in through the IT Administrator Portal.' });
-      return;
-    }
 
     userId = user.id;
     const creds = db.prepare('SELECT credential_id, transports FROM webauthn_credentials WHERE user_id = ?').all(user.id) as Array<{
@@ -876,10 +866,6 @@ router.post('/webauthn/login-verify', async (req, res) => {
 
   if (requestedPortal === 'ADMIN' && credRow.role !== 'ADMIN') {
     res.status(403).json({ error: 'This portal is reserved for IT Administrators. Please use the Hospital Staff Portal.' });
-    return;
-  }
-  if (requestedPortal === 'STAFF' && credRow.role !== 'STAFF') {
-    res.status(403).json({ error: 'IT Administrator accounts must sign in through the IT Administrator Portal.' });
     return;
   }
 

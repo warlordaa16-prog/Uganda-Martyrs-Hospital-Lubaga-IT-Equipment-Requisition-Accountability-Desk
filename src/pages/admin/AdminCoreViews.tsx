@@ -669,7 +669,7 @@ export function AdminStaffView() {
                   <input
                     type="password"
                     required
-                    minLength={8}
+                    minLength={6}
                     value={form.temporary_password}
                     onChange={(e) => setForm({ ...form, temporary_password: e.target.value })}
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
