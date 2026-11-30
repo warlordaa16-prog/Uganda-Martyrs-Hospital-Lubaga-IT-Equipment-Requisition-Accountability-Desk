@@ -76,13 +76,16 @@ export async function enrollBiometricPasskey(label: string) {
   });
 }
 
-export async function authenticateWithBiometrics<TUser = unknown>(username?: string) {
+export async function authenticateWithBiometrics<TUser = unknown>(
+  username?: string,
+  portal?: 'STAFF' | 'ADMIN'
+) {
   const { options, challengeId } = await apiFetch<{
     options: PublicKeyCredentialRequestOptionsJSON;
     challengeId: number;
   }>('/api/auth/webauthn/login-options', {
     method: 'POST',
-    body: JSON.stringify({ username: username || '' }),
+    body: JSON.stringify({ username: username || '', portal }),
   });
 
   let assertion;
@@ -94,7 +97,7 @@ export async function authenticateWithBiometrics<TUser = unknown>(username?: str
 
   return apiFetch<{ token: string; expiresAt: string; user: TUser }>('/api/auth/webauthn/login-verify', {
     method: 'POST',
-    body: JSON.stringify({ response: assertion, challengeId }),
+    body: JSON.stringify({ response: assertion, challengeId, portal }),
   });
 }
 

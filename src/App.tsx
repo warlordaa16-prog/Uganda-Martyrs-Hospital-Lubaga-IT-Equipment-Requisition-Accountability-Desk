@@ -136,8 +136,12 @@ export default function App() {
   }
 
   const sidebarContent = (
-    <div className="h-full flex flex-col bg-[#0B1F3A] text-white">
-      <div className="px-5 py-5 border-b border-white/10">
+    <div className="h-full flex flex-col bg-[#0B0B14] text-white relative overflow-hidden">
+      <div
+        className="pointer-events-none absolute -top-24 -left-16 w-64 h-64 rounded-full bg-indigo-600/20 blur-3xl"
+        aria-hidden="true"
+      />
+      <div className="relative z-10 px-5 py-5 border-b border-white/10">
         <div className="w-14 h-14 rounded-full bg-white p-0.5 shadow-sm mb-3 overflow-hidden">
           <img
             src="/assets/aistudio/Screenshot_2026-11-18_124954_3c9fb603.png"
@@ -153,7 +157,7 @@ export default function App() {
         </div>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-0.5" aria-label="Primary Navigation">
+      <nav className="relative z-10 flex-1 overflow-y-auto px-3 py-4 space-y-0.5" aria-label="Primary Navigation">
         {navItems.map((item) => {
           const Icon = item.icon;
           const active = item.id === activeId;
@@ -163,7 +167,9 @@ export default function App() {
               type="button"
               onClick={() => selectNav(item.id)}
               className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 text-xs font-medium rounded-md transition-colors text-left ${
-                active ? 'bg-white text-[#0B1F3A] font-semibold' : 'text-slate-200 hover:bg-white/10 hover:text-white'
+                active
+                  ? 'bg-[#2563EB] text-white font-semibold shadow-sm'
+                  : 'text-slate-300 hover:bg-white/10 hover:text-white'
               }`}
             >
               <span className="flex items-center gap-2.5 truncate">
@@ -173,7 +179,7 @@ export default function App() {
               {item.id === 'notifications' && user.unread_notifications > 0 && (
                 <span
                   className={`font-mono text-[11px] tabular-nums px-1.5 py-0.5 rounded ${
-                    active ? 'bg-[#0B1F3A] text-white' : 'bg-amber-500 text-slate-950 font-semibold'
+                    active ? 'bg-white text-[#0B0B14] font-semibold' : 'bg-amber-500 text-slate-950 font-semibold'
                   }`}
                 >
                   {user.unread_notifications}

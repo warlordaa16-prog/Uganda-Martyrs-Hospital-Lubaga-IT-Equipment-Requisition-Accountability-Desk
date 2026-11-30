@@ -10,6 +10,7 @@
     font-family: var(--font-sans);
     color: #0f172a;
     background-color: #f8fafc;
+    scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
   }
 

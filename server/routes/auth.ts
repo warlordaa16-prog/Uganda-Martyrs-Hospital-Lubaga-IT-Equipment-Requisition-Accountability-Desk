@@ -11,6 +11,7 @@ import type {
 } from '@simplewebauthn/server';
 import express from 'express';
 import { db, getSetting } from '../db.ts';
+import { notifyAllAdmins } from '../mailer.ts';
 import {
   type AuthenticatedRequest,
   checkIpRateLimit,
@@ -83,11 +84,13 @@ function getUserPayload(userId: number) {
 
 router.get('/setup-status', (_req, res) => {
   const row = db.prepare('SELECT COUNT(*) as cnt FROM users').get() as { cnt: number };
+  const adminRow = db.prepare("SELECT COUNT(*) as cnt FROM users WHERE role = 'ADMIN'").get() as { cnt: number };
   const departments = db
     .prepare('SELECT id, name, code FROM departments WHERE is_active = 1 ORDER BY name ASC')
     .all();
   res.json({
     initialized: row.cnt > 0,
+    hasAdmin: adminRow.cnt > 0,
     totalUsers: row.cnt,
     departments,
   });
@@ -148,9 +151,22 @@ router.post('/setup-admin', (req, res) => {
 
   try {
     const createdUserId = db.transaction(() => {
-      const existingCount = (db.prepare('SELECT COUNT(*) as cnt FROM users').get() as { cnt: number }).cnt;
-      if (existingCount > 0) {
+      const existingAdminCount = (
+        db.prepare("SELECT COUNT(*) as cnt FROM users WHERE role = 'ADMIN'").get() as { cnt: number }
+      ).cnt;
+      if (existingAdminCount > 0) {
         throw new Error('ALREADY_INITIALIZED');
+      }
+
+      const duplicate = db.prepare(`
+        SELECT id, username, email, staff_number FROM users
+        WHERE LOWER(username) = ? OR LOWER(email) = ? OR UPPER(staff_number) = ?
+        LIMIT 1
+      `).get(trimmedUsername, trimmedEmail, trimmedStaffNo) as
+        | { id: number; username: string; email: string; staff_number: string }
+        | undefined;
+      if (duplicate) {
+        throw new Error('DUPLICATE_ACCOUNT');
       }
 
       const info = db.prepare(`
@@ -189,11 +205,129 @@ router.post('/setup-admin', (req, res) => {
     });
   } catch (err) {
     if (err instanceof Error && err.message === 'ALREADY_INITIALIZED') {
-      res.status(403).json({ error: 'System is already initialized. Please sign in with your credentials.' });
+      res.status(403).json({ error: 'IT Administrator account is already active. Please sign in.' });
+      return;
+    }
+    if (err instanceof Error && err.message === 'DUPLICATE_ACCOUNT') {
+      res.status(409).json({ error: 'Username, email, or staff number is already registered.' });
       return;
     }
     res.status(400).json({ error: 'Failed to initialize administrator account.' });
   }
+});
+
+router.post('/register', (req, res) => {
+  const ip = getClientIp(req);
+  if (!checkIpRateLimit(ip, 15, 15 * 60 * 1000)) {
+    res.status(429).json({ error: 'Too many registration attempts from this address. Please try again later.' });
+    return;
+  }
+
+  const {
+    staff_number,
+    full_name,
+    department_id,
+    job_title,
+    email,
+    telephone,
+    username,
+    password,
+  } = req.body || {};
+
+  if (!staff_number || !full_name || !department_id || !job_title || !email || !telephone || !username || !password) {
+    res.status(400).json({ error: 'All registration fields are required.' });
+    return;
+  }
+
+  const cleanStaffNo = String(staff_number).trim().toUpperCase();
+  const cleanName = String(full_name).trim();
+  const deptId = Number(department_id);
+  const cleanTitle = String(job_title).trim();
+  const cleanEmail = String(email).trim().toLowerCase();
+  const cleanPhone = String(telephone).trim();
+  const cleanUsername = String(username).trim().toLowerCase();
+
+  if (!cleanUsername) {
+    res.status(400).json({ error: 'Username is required.' });
+    return;
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    res.status(400).json({ error: 'Please provide a valid official email address.' });
+    return;
+  }
+  const pwErr = validatePasswordStrength(String(password));
+  if (pwErr) {
+    res.status(400).json({ error: pwErr });
+    return;
+  }
+
+  const deptExists = db.prepare('SELECT id FROM departments WHERE id = ? AND is_active = 1').get(deptId);
+  if (!deptExists) {
+    res.status(400).json({ error: 'Selected hospital department is invalid or inactive.' });
+    return;
+  }
+
+  const duplicate = db.prepare(`
+    SELECT id, username, email, staff_number FROM users
+    WHERE LOWER(username) = ? OR LOWER(email) = ? OR UPPER(staff_number) = ?
+    LIMIT 1
+  `).get(cleanUsername, cleanEmail, cleanStaffNo) as
+    | { id: number; username: string; email: string; staff_number: string }
+    | undefined;
+
+  if (duplicate) {
+    if (duplicate.username === cleanUsername) {
+      res.status(409).json({ error: 'That username is already taken. Please choose another.' });
+      return;
+    }
+    if (duplicate.email === cleanEmail) {
+      res.status(409).json({ error: 'An account with this email address already exists.' });
+      return;
+    }
+    res.status(409).json({ error: 'An account with this staff number already exists.' });
+    return;
+  }
+
+  const passwordHash = hashPassword(String(password));
+  const info = db.prepare(`
+    INSERT INTO users (
+      staff_number, full_name, department_id, job_title, email, telephone,
+      username, password_hash, role, is_active, must_change_password
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'STAFF', 1, 0)
+  `).run(
+    cleanStaffNo,
+    cleanName,
+    deptId,
+    cleanTitle,
+    cleanEmail,
+    cleanPhone,
+    cleanUsername,
+    passwordHash
+  );
+
+  const newUserId = Number(info.lastInsertRowid);
+  logAudit({
+    userId: newUserId,
+    action: 'STAFF_SELF_REGISTERED',
+    entityType: 'user',
+    entityId: newUserId,
+    description: `Hospital staff member "${cleanName}" (${cleanStaffNo}) registered account "${cleanUsername}".`,
+    ipAddress: ip,
+  });
+
+  notifyAllAdmins({
+    type: 'ACCOUNT_CREATED',
+    title: 'New Staff Account Registered',
+    message: `${cleanName} (${cleanStaffNo}) created a Staff Portal account.`,
+    relatedEntityType: 'user',
+    relatedEntityId: newUserId,
+    sendEmail: false,
+  });
+
+  res.status(201).json({
+    ok: true,
+    user: getUserPayload(newUserId),
+  });
 });
 
 router.post('/login', (req, res) => {
@@ -203,11 +337,12 @@ router.post('/login', (req, res) => {
     return;
   }
 
-  const { username, password } = req.body || {};
+  const { username, password, portal } = req.body || {};
   if (!username || !password) {
     res.status(400).json({ error: 'Username and password are required.' });
     return;
   }
+  const requestedPortal = portal === 'ADMIN' || portal === 'STAFF' ? portal : null;
 
   const identifier = String(username).trim().toLowerCase();
   const user = db.prepare(`
@@ -287,6 +422,19 @@ router.post('/login', (req, res) => {
     } else {
       res.status(401).json({ error: 'Invalid username or password.' });
     }
+    return;
+  }
+
+  if (requestedPortal === 'ADMIN' && user.role !== 'ADMIN') {
+    res.status(403).json({
+      error: 'Access denied. This portal is reserved for IT Administrators. Please sign in through the Hospital Staff Portal.',
+    });
+    return;
+  }
+  if (requestedPortal === 'STAFF' && user.role !== 'STAFF') {
+    res.status(403).json({
+      error: 'IT Administrator accounts must sign in through the IT Administrator Portal.',
+    });
     return;
   }
 
@@ -581,14 +729,15 @@ router.post('/webauthn/login-options', async (req, res) => {
 
   const { rpID, origin } = resolveRpAndOrigin(req);
   const rawUsername = req.body?.username ? String(req.body.username).trim().toLowerCase() : '';
+  const requestedPortal = req.body?.portal === 'ADMIN' || req.body?.portal === 'STAFF' ? req.body.portal : null;
 
   let userId: number | null = null;
   let allowCredentials: Array<{ id: string; transports?: AuthenticatorTransport[] }> | undefined = undefined;
 
   if (rawUsername) {
     const user = db.prepare(`
-      SELECT id, is_active FROM users WHERE LOWER(username) = ? OR LOWER(email) = ? LIMIT 1
-    `).get(rawUsername, rawUsername) as { id: number; is_active: number } | undefined;
+      SELECT id, role, is_active FROM users WHERE LOWER(username) = ? OR LOWER(email) = ? LIMIT 1
+    `).get(rawUsername, rawUsername) as { id: number; role: 'ADMIN' | 'STAFF'; is_active: number } | undefined;
 
     if (!user) {
       res.status(404).json({ error: 'No account found with that username or email.' });
@@ -596,6 +745,14 @@ router.post('/webauthn/login-options', async (req, res) => {
     }
     if (user.is_active !== 1) {
       res.status(403).json({ error: 'Account is deactivated. Contact the IT Administrator.' });
+      return;
+    }
+    if (requestedPortal === 'ADMIN' && user.role !== 'ADMIN') {
+      res.status(403).json({ error: 'This portal is reserved for IT Administrators. Please use the Hospital Staff Portal.' });
+      return;
+    }
+    if (requestedPortal === 'STAFF' && user.role !== 'STAFF') {
+      res.status(403).json({ error: 'IT Administrator accounts must sign in through the IT Administrator Portal.' });
       return;
     }
 
@@ -644,7 +801,12 @@ router.post('/webauthn/login-options', async (req, res) => {
 
 router.post('/webauthn/login-verify', async (req, res) => {
   const ip = getClientIp(req);
-  const { response, challengeId } = req.body as { response?: AuthenticationResponseJSON; challengeId?: number };
+  const { response, challengeId, portal } = req.body as {
+    response?: AuthenticationResponseJSON;
+    challengeId?: number;
+    portal?: string;
+  };
+  const requestedPortal = portal === 'ADMIN' || portal === 'STAFF' ? portal : null;
   if (!response || !challengeId) {
     res.status(400).json({ error: 'Biometric assertion response and challenge reference are required.' });
     return;
@@ -664,7 +826,7 @@ router.post('/webauthn/login-verify', async (req, res) => {
   }
 
   const credRow = db.prepare(`
-    SELECT wc.*, u.username, u.is_active, u.locked_until
+    SELECT wc.*, u.username, u.role, u.is_active, u.locked_until
     FROM webauthn_credentials wc
     JOIN users u ON u.id = wc.user_id
     WHERE wc.credential_id = ?
@@ -677,6 +839,7 @@ router.post('/webauthn/login-verify', async (req, res) => {
         counter: number;
         transports: string;
         username: string;
+        role: 'ADMIN' | 'STAFF';
         is_active: number;
         locked_until: string | null;
       }
@@ -706,6 +869,15 @@ router.post('/webauthn/login-verify', async (req, res) => {
 
   if (credRow.locked_until && new Date(credRow.locked_until).getTime() > Date.now()) {
     res.status(429).json({ error: 'Account is temporarily locked.' });
+    return;
+  }
+
+  if (requestedPortal === 'ADMIN' && credRow.role !== 'ADMIN') {
+    res.status(403).json({ error: 'This portal is reserved for IT Administrators. Please use the Hospital Staff Portal.' });
+    return;
+  }
+  if (requestedPortal === 'STAFF' && credRow.role !== 'STAFF') {
+    res.status(403).json({ error: 'IT Administrator accounts must sign in through the IT Administrator Portal.' });
     return;
   }
 
