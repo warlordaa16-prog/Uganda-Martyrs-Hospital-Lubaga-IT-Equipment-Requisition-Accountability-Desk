@@ -114,7 +114,7 @@ export function AdminRequisitionsView({ onNavigateToReservations }: { onNavigate
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+          className="w-full sm:w-auto px-3 py-2 min-h-[44px] sm:min-h-0 text-sm border border-slate-300 rounded-md bg-white"
         >
           <option value="">All Requisitions</option>
           <option value="PENDING">Pending Review</option>
@@ -133,7 +133,7 @@ export function AdminRequisitionsView({ onNavigateToReservations }: { onNavigate
           <button
             type="button"
             onClick={onNavigateToReservations}
-            className="text-xs font-semibold text-emerald-900 underline"
+            className="text-xs font-semibold text-emerald-900 underline min-h-[36px] flex items-center"
           >
             Go to Reservations / Issuance
           </button>
@@ -146,99 +146,173 @@ export function AdminRequisitionsView({ onNavigateToReservations }: { onNavigate
         ) : requisitions.length === 0 ? (
           <div className="p-10 text-center text-sm text-slate-500">No requisitions match this filter.</div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
-                <tr>
-                  <th className="py-3 px-4 font-medium">Requisition #</th>
-                  <th className="py-3 px-4 font-medium">Staff &amp; Department</th>
-                  <th className="py-3 px-4 font-medium">Requested Equipment</th>
-                  <th className="py-3 px-4 font-medium">Purpose</th>
-                  <th className="py-3 px-4 font-medium">Dates</th>
-                  <th className="py-3 px-4 font-medium">Status</th>
-                  <th className="py-3 px-4 font-medium text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {requisitions.map((r) => {
-                  const items = (r.items as Array<Record<string, unknown>>) || [];
-                  const resvs = (r.reservations as Array<Record<string, unknown>>) || [];
-                  return (
-                    <tr key={String(r.id)} className="hover:bg-slate-50 align-top">
-                      <td className="py-3 px-4 font-mono text-xs font-semibold text-slate-900 whitespace-nowrap">
-                        {String(r.requisition_number)}
-                        <div className="text-[11px] font-normal text-slate-400 mt-1 tabular-nums">
-                          {formatDateTime(String(r.created_at))}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="font-medium text-slate-900">{String(r.staff_name)}</div>
+          <>
+            <div className="md:hidden divide-y divide-slate-200">
+              {requisitions.map((r) => {
+                const items = (r.items as Array<Record<string, unknown>>) || [];
+                const resvs = (r.reservations as Array<Record<string, unknown>>) || [];
+                return (
+                  <div key={String(r.id)} className="p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-mono text-xs font-semibold text-slate-900">{String(r.requisition_number)}</div>
+                        <div className="text-sm font-semibold text-slate-900 mt-0.5">{String(r.staff_name)}</div>
                         <div className="text-xs text-slate-500">
                           {String(r.staff_number)} · {String(r.department_name)}
                         </div>
-                      </td>
-                      <td className="py-3 px-4">
-                        {items.map((it) => (
-                          <div key={String(it.id)} className="text-slate-900">
-                            <span className="font-semibold font-mono">{String(it.quantity_requested)}x</span>{' '}
-                            {String(it.equipment_name)}
-                            {String(r.status) === 'PENDING' && (
-                              <span className="ml-2 text-xs text-slate-500 tabular-nums">
-                                ({String(it.current_available || 0)} avail)
-                              </span>
-                            )}
+                      </div>
+                      <StatusTag status={String(r.status)} />
+                    </div>
+
+                    <div className="space-y-1 text-sm">
+                      {items.map((it) => (
+                        <div key={String(it.id)} className="text-slate-900">
+                          <span className="font-semibold font-mono">{String(it.quantity_requested)}x</span>{' '}
+                          {String(it.equipment_name)}
+                          {String(r.status) === 'PENDING' && (
+                            <span className="ml-2 text-xs text-slate-500 tabular-nums">
+                              ({String(it.current_available || 0)} avail)
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                      {resvs.length > 0 && (
+                        <div className="text-xs font-mono text-[#0B1F3A]">
+                          Allocated: {resvs.map((rv) => String(rv.asset_code)).join(', ')}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="text-xs text-slate-600">{String(r.purpose)}</div>
+                    {Boolean(r.rejection_reason) && (
+                      <div className="text-xs text-red-700">Reason: {String(r.rejection_reason)}</div>
+                    )}
+
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500 font-mono tabular-nums">
+                      <span>Need: {formatDateOnly(String(r.required_date))}</span>
+                      <span>Return: {formatDateOnly(String(r.expected_return_date))}</span>
+                    </div>
+
+                    {String(r.status) === 'PENDING' && (
+                      <div className="grid grid-cols-2 gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setApproveTarget(r)}
+                          className="w-full px-3 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md transition-colors"
+                        >
+                          Approve &amp; Reserve
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRejectTarget(r);
+                            setRejectionReason('');
+                          }}
+                          className="w-full px-3 py-2.5 min-h-[44px] text-xs font-semibold text-red-700 bg-white border border-red-300 hover:bg-red-50 rounded-md transition-colors"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th className="py-3 px-4 font-medium">Requisition #</th>
+                    <th className="py-3 px-4 font-medium">Staff &amp; Department</th>
+                    <th className="py-3 px-4 font-medium">Requested Equipment</th>
+                    <th className="py-3 px-4 font-medium">Purpose</th>
+                    <th className="py-3 px-4 font-medium">Dates</th>
+                    <th className="py-3 px-4 font-medium">Status</th>
+                    <th className="py-3 px-4 font-medium text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {requisitions.map((r) => {
+                    const items = (r.items as Array<Record<string, unknown>>) || [];
+                    const resvs = (r.reservations as Array<Record<string, unknown>>) || [];
+                    return (
+                      <tr key={String(r.id)} className="hover:bg-slate-50 align-top">
+                        <td className="py-3 px-4 font-mono text-xs font-semibold text-slate-900 whitespace-nowrap">
+                          {String(r.requisition_number)}
+                          <div className="text-[11px] font-normal text-slate-400 mt-1 tabular-nums">
+                            {formatDateTime(String(r.created_at))}
                           </div>
-                        ))}
-                        {resvs.length > 0 && (
-                          <div className="mt-1 text-xs font-mono text-[#0B1F3A]">
-                            Allocated: {resvs.map((rv) => String(rv.asset_code)).join(', ')}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-medium text-slate-900">{String(r.staff_name)}</div>
+                          <div className="text-xs text-slate-500">
+                            {String(r.staff_number)} · {String(r.department_name)}
                           </div>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-slate-600 max-w-xs">
-                        <div>{String(r.purpose)}</div>
-                        {Boolean(r.rejection_reason) && (
-                          <div className="mt-1 text-xs text-red-700">Reason: {String(r.rejection_reason)}</div>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-xs text-slate-600 tabular-nums whitespace-nowrap">
-                        <div>Need: {formatDateOnly(String(r.required_date))}</div>
-                        <div>Return: {formatDateOnly(String(r.expected_return_date))}</div>
-                      </td>
-                      <td className="py-3 px-4">
-                        <StatusTag status={String(r.status)} />
-                      </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
-                        {String(r.status) === 'PENDING' ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => setApproveTarget(r)}
-                              className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded transition-colors"
-                            >
-                              Approve &amp; Reserve
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setRejectTarget(r);
-                                setRejectionReason('');
-                              }}
-                              className="px-3 py-1.5 text-xs font-semibold text-red-700 bg-white border border-red-300 hover:bg-red-50 rounded transition-colors"
-                            >
-                              Reject
-                            </button>
-                          </>
-                        ) : (
-                          <span className="text-xs text-slate-400">Processed</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          {items.map((it) => (
+                            <div key={String(it.id)} className="text-slate-900">
+                              <span className="font-semibold font-mono">{String(it.quantity_requested)}x</span>{' '}
+                              {String(it.equipment_name)}
+                              {String(r.status) === 'PENDING' && (
+                                <span className="ml-2 text-xs text-slate-500 tabular-nums">
+                                  ({String(it.current_available || 0)} avail)
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                          {resvs.length > 0 && (
+                            <div className="mt-1 text-xs font-mono text-[#0B1F3A]">
+                              Allocated: {resvs.map((rv) => String(rv.asset_code)).join(', ')}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-slate-600 max-w-xs">
+                          <div>{String(r.purpose)}</div>
+                          {Boolean(r.rejection_reason) && (
+                            <div className="mt-1 text-xs text-red-700">Reason: {String(r.rejection_reason)}</div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                          <div>Need: {formatDateOnly(String(r.required_date))}</div>
+                          <div>Return: {formatDateOnly(String(r.expected_return_date))}</div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <StatusTag status={String(r.status)} />
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
+                          {String(r.status) === 'PENDING' ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => setApproveTarget(r)}
+                                className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded transition-colors"
+                              >
+                                Approve &amp; Reserve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRejectTarget(r);
+                                  setRejectionReason('');
+                                }}
+                                className="px-3 py-1.5 text-xs font-semibold text-red-700 bg-white border border-red-300 hover:bg-red-50 rounded transition-colors"
+                              >
+                                Reject
+                              </button>
+                            </>
+                          ) : (
+                            <span className="text-xs text-slate-400">Processed</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
 
@@ -342,65 +416,113 @@ export function AdminReservationsView({ onGoToIssue }: { onGoToIssue: (reservati
         ) : reservations.length === 0 ? (
           <div className="p-10 text-center text-sm text-slate-500">No reservation records yet.</div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
-                <tr>
-                  <th className="py-3 px-4 font-medium">Asset Code</th>
-                  <th className="py-3 px-4 font-medium">Equipment</th>
-                  <th className="py-3 px-4 font-medium">Staff &amp; Dept</th>
-                  <th className="py-3 px-4 font-medium">Req #</th>
-                  <th className="py-3 px-4 font-medium">Collection Deadline</th>
-                  <th className="py-3 px-4 font-medium">Status</th>
-                  <th className="py-3 px-4 font-medium text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {reservations.map((r) => (
-                  <tr key={String(r.id)} className="hover:bg-slate-50">
-                    <td className="py-3 px-4 font-mono font-semibold text-slate-900">{String(r.asset_code)}</td>
-                    <td className="py-3 px-4 font-medium text-slate-900">{String(r.equipment_name)}</td>
-                    <td className="py-3 px-4">
-                      <div className="text-slate-900">{String(r.staff_name)}</div>
-                      <div className="text-xs text-slate-500">{String(r.department_name)}</div>
-                    </td>
-                    <td className="py-3 px-4 font-mono text-xs text-slate-700">{String(r.requisition_number)}</td>
-                    <td className="py-3 px-4 text-xs text-slate-600 tabular-nums">{formatDateTime(String(r.expires_at))}</td>
-                    <td className="py-3 px-4">
-                      <StatusTag status={String(r.status)} />
-                    </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
-                      {String(r.status) === 'ACTIVE' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => onGoToIssue(Number(r.id))}
-                            className="px-2.5 py-1 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded"
-                          >
-                            Issue Equipment
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleExtend(Number(r.id))}
-                            className="px-2.5 py-1 text-xs font-medium text-slate-700 border border-slate-300 rounded hover:bg-slate-100"
-                          >
-                            +24h
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleRelease(Number(r.id))}
-                            className="px-2.5 py-1 text-xs font-medium text-red-700 border border-red-200 rounded hover:bg-red-50"
-                          >
-                            Release
-                          </button>
-                        </>
-                      )}
-                    </td>
+          <>
+            <div className="md:hidden divide-y divide-slate-200">
+              {reservations.map((r) => (
+                <div key={String(r.id)} className="p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-mono text-xs font-semibold text-slate-900">{String(r.asset_code)}</div>
+                      <div className="text-sm font-semibold text-slate-900 mt-0.5">{String(r.equipment_name)}</div>
+                    </div>
+                    <StatusTag status={String(r.status)} />
+                  </div>
+                  <div className="text-xs text-slate-600">
+                    <span className="font-medium text-slate-800">{String(r.staff_name)}</span> · {String(r.department_name)}
+                  </div>
+                  <div className="flex flex-wrap justify-between gap-2 text-xs text-slate-500 font-mono tabular-nums">
+                    <span>{String(r.requisition_number)}</span>
+                    <span>Due: {formatDateTime(String(r.expires_at))}</span>
+                  </div>
+                  {String(r.status) === 'ACTIVE' && (
+                    <div className="grid grid-cols-3 gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => onGoToIssue(Number(r.id))}
+                        className="col-span-3 sm:col-span-1 px-3 py-2.5 min-h-[42px] text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md"
+                      >
+                        Issue Equipment
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleExtend(Number(r.id))}
+                        className="px-3 py-2 min-h-[42px] text-xs font-medium text-slate-700 border border-slate-300 rounded-md hover:bg-slate-100"
+                      >
+                        +24h
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleRelease(Number(r.id))}
+                        className="col-span-2 px-3 py-2 min-h-[42px] text-xs font-medium text-red-700 border border-red-200 rounded-md hover:bg-red-50"
+                      >
+                        Release Reservation
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th className="py-3 px-4 font-medium">Asset Code</th>
+                    <th className="py-3 px-4 font-medium">Equipment</th>
+                    <th className="py-3 px-4 font-medium">Staff &amp; Dept</th>
+                    <th className="py-3 px-4 font-medium">Req #</th>
+                    <th className="py-3 px-4 font-medium">Collection Deadline</th>
+                    <th className="py-3 px-4 font-medium">Status</th>
+                    <th className="py-3 px-4 font-medium text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {reservations.map((r) => (
+                    <tr key={String(r.id)} className="hover:bg-slate-50">
+                      <td className="py-3 px-4 font-mono font-semibold text-slate-900">{String(r.asset_code)}</td>
+                      <td className="py-3 px-4 font-medium text-slate-900">{String(r.equipment_name)}</td>
+                      <td className="py-3 px-4">
+                        <div className="text-slate-900">{String(r.staff_name)}</div>
+                        <div className="text-xs text-slate-500">{String(r.department_name)}</div>
+                      </td>
+                      <td className="py-3 px-4 font-mono text-xs text-slate-700">{String(r.requisition_number)}</td>
+                      <td className="py-3 px-4 text-xs text-slate-600 tabular-nums">{formatDateTime(String(r.expires_at))}</td>
+                      <td className="py-3 px-4">
+                        <StatusTag status={String(r.status)} />
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
+                        {String(r.status) === 'ACTIVE' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => onGoToIssue(Number(r.id))}
+                              className="px-2.5 py-1 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded"
+                            >
+                              Issue Equipment
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleExtend(Number(r.id))}
+                              className="px-2.5 py-1 text-xs font-medium text-slate-700 border border-slate-300 rounded hover:bg-slate-100"
+                            >
+                              +24h
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleRelease(Number(r.id))}
+                              className="px-2.5 py-1 text-xs font-medium text-red-700 border border-red-200 rounded hover:bg-red-50"
+                            >
+                              Release
+                            </button>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </div>
@@ -475,7 +597,7 @@ export function AdminIssuanceView({ preselectedReservationId }: { preselectedRes
       {error && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{error}</div>}
       {success && <div className="rounded-md bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800">{success}</div>}
 
-      <div className="bg-white border border-slate-200 rounded-lg p-6">
+      <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6">
         {activeReservations.length === 0 ? (
           <div className="py-8 text-center text-sm text-slate-500">
             No active approved reservations waiting for physical collection. Approve a pending requisition first.
@@ -488,7 +610,7 @@ export function AdminIssuanceView({ preselectedReservationId }: { preselectedRes
                 required
                 value={selectedId}
                 onChange={(e) => setSelectedId(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white min-h-[44px] sm:min-h-0"
               >
                 <option value="">Choose reserved asset...</option>
                 {activeReservations.map((r) => (
@@ -526,7 +648,7 @@ export function AdminIssuanceView({ preselectedReservationId }: { preselectedRes
                 <select
                   value={condition}
                   onChange={(e) => setCondition(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white min-h-[44px] sm:min-h-0"
                 >
                   <option value="EXCELLENT">Excellent</option>
                   <option value="GOOD">Good</option>
@@ -540,7 +662,7 @@ export function AdminIssuanceView({ preselectedReservationId }: { preselectedRes
                   value={accessories}
                   onChange={(e) => setAccessories(e.target.value)}
                   placeholder="e.g., Power adapter, carry bag, HDMI dongle"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
                 />
               </div>
             </div>
@@ -560,7 +682,7 @@ export function AdminIssuanceView({ preselectedReservationId }: { preselectedRes
               <button
                 type="submit"
                 disabled={submitting || !selectedId}
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md disabled:opacity-50"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] sm:min-h-0 text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md disabled:opacity-50"
               >
                 <Send className="w-4 h-4" aria-hidden="true" />
                 <span>{submitting ? 'Recording Issuance...' : 'Confirm Physical Issuance'}</span>
@@ -648,14 +770,14 @@ export function AdminReturnsView() {
       {success && <div className="rounded-md bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800">{success}</div>}
 
       <div className="bg-white border border-slate-200 rounded-lg p-4">
-        <div className="relative max-w-lg">
+        <div className="relative w-full sm:max-w-lg">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by asset code, equipment name, borrower, department, or req #..."
-            className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-md"
+            className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
           />
         </div>
       </div>
@@ -666,72 +788,116 @@ export function AdminReturnsView() {
         ) : outstanding.length === 0 ? (
           <div className="p-10 text-center text-sm text-slate-500">No outstanding borrowed equipment to return.</div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
-                <tr>
-                  <th className="py-3 px-4 font-medium">Asset Code</th>
-                  <th className="py-3 px-4 font-medium">Equipment</th>
-                  <th className="py-3 px-4 font-medium">Borrower</th>
-                  <th className="py-3 px-4 font-medium">Req / Issuance #</th>
-                  <th className="py-3 px-4 font-medium">Due Date</th>
-                  <th className="py-3 px-4 font-medium">Status</th>
-                  <th className="py-3 px-4 font-medium text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {outstanding.map((iss) => {
-                  const daysOverdue = Number(iss.days_overdue || 0);
-                  return (
-                    <tr key={String(iss.id)} className="hover:bg-slate-50">
-                      <td className="py-3 px-4 font-mono font-semibold text-slate-900">{String(iss.asset_code)}</td>
-                      <td className="py-3 px-4 font-medium text-slate-900">{String(iss.equipment_name)}</td>
-                      <td className="py-3 px-4">
-                        <div className="text-slate-900">{String(iss.borrower_name)}</div>
-                        <div className="text-xs text-slate-500">{String(iss.department_name)}</div>
-                      </td>
-                      <td className="py-3 px-4 font-mono text-xs text-slate-600">
-                        <div>{String(iss.issuance_number)}</div>
-                        <div>{String(iss.requisition_number)}</div>
-                      </td>
-                      <td className="py-3 px-4 font-mono text-xs tabular-nums text-slate-700">
-                        {formatDateOnly(String(iss.expected_return_date))}
-                      </td>
-                      <td className="py-3 px-4">
-                        {daysOverdue > 0 ? (
-                          <StatusTag status="OVERDUE" customLabel={`${daysOverdue}d Overdue`} />
-                        ) : (
-                          <StatusTag status="BORROWED" />
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setReturnTarget(iss);
-                            setCondition('GOOD');
-                            setMissingAcc('');
-                            setDamageDesc('');
-                            setRemarks('');
-                          }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Confirm Return</span>
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <>
+            <div className="md:hidden divide-y divide-slate-200">
+              {outstanding.map((iss) => {
+                const daysOverdue = Number(iss.days_overdue || 0);
+                return (
+                  <div key={String(iss.id)} className="p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-mono text-xs font-semibold text-slate-900">{String(iss.asset_code)}</div>
+                        <div className="text-sm font-semibold text-slate-900 mt-0.5">{String(iss.equipment_name)}</div>
+                      </div>
+                      {daysOverdue > 0 ? (
+                        <StatusTag status="OVERDUE" customLabel={`${daysOverdue}d Overdue`} />
+                      ) : (
+                        <StatusTag status="BORROWED" />
+                      )}
+                    </div>
+                    <div className="text-xs text-slate-600">
+                      <span className="font-medium text-slate-800">{String(iss.borrower_name)}</span> · {String(iss.department_name)}
+                    </div>
+                    <div className="flex flex-wrap justify-between gap-2 text-xs text-slate-500 font-mono tabular-nums">
+                      <span>{String(iss.issuance_number)} · {String(iss.requisition_number)}</span>
+                      <span>Due: {formatDateOnly(String(iss.expected_return_date))}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReturnTarget(iss);
+                        setCondition('GOOD');
+                        setMissingAcc('');
+                        setDamageDesc('');
+                        setRemarks('');
+                      }}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Confirm Return</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th className="py-3 px-4 font-medium">Asset Code</th>
+                    <th className="py-3 px-4 font-medium">Equipment</th>
+                    <th className="py-3 px-4 font-medium">Borrower</th>
+                    <th className="py-3 px-4 font-medium">Req / Issuance #</th>
+                    <th className="py-3 px-4 font-medium">Due Date</th>
+                    <th className="py-3 px-4 font-medium">Status</th>
+                    <th className="py-3 px-4 font-medium text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {outstanding.map((iss) => {
+                    const daysOverdue = Number(iss.days_overdue || 0);
+                    return (
+                      <tr key={String(iss.id)} className="hover:bg-slate-50">
+                        <td className="py-3 px-4 font-mono font-semibold text-slate-900">{String(iss.asset_code)}</td>
+                        <td className="py-3 px-4 font-medium text-slate-900">{String(iss.equipment_name)}</td>
+                        <td className="py-3 px-4">
+                          <div className="text-slate-900">{String(iss.borrower_name)}</div>
+                          <div className="text-xs text-slate-500">{String(iss.department_name)}</div>
+                        </td>
+                        <td className="py-3 px-4 font-mono text-xs text-slate-600">
+                          <div>{String(iss.issuance_number)}</div>
+                          <div>{String(iss.requisition_number)}</div>
+                        </td>
+                        <td className="py-3 px-4 font-mono text-xs tabular-nums text-slate-700">
+                          {formatDateOnly(String(iss.expected_return_date))}
+                        </td>
+                        <td className="py-3 px-4">
+                          {daysOverdue > 0 ? (
+                            <StatusTag status="OVERDUE" customLabel={`${daysOverdue}d Overdue`} />
+                          ) : (
+                            <StatusTag status="BORROWED" />
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReturnTarget(iss);
+                              setCondition('GOOD');
+                              setMissingAcc('');
+                              setDamageDesc('');
+                              setRemarks('');
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Confirm Return</span>
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
 
       {returnTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true">
-          <form onSubmit={handleConfirmReturn} className="w-full max-w-lg bg-white border border-slate-200 rounded-lg shadow-lg p-6 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 p-0 sm:p-4" role="dialog" aria-modal="true">
+          <form onSubmit={handleConfirmReturn} className="w-full max-w-lg bg-white border border-slate-200 rounded-t-2xl sm:rounded-lg shadow-lg p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto pb-safe">
             <h3 className="text-base font-semibold text-slate-900 border-b border-slate-200 pb-3">
               Confirm Physical Return: {String(returnTarget.asset_code)}
             </h3>
@@ -755,7 +921,7 @@ export function AdminReturnsView() {
                 required
                 value={condition}
                 onChange={(e) => setCondition(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white min-h-[44px] sm:min-h-0"
               >
                 <option value="GOOD">Good (Set unit to AVAILABLE)</option>
                 <option value="FAIR">Fair (Set unit to AVAILABLE)</option>
@@ -771,7 +937,7 @@ export function AdminReturnsView() {
                 value={missingAcc}
                 onChange={(e) => setMissingAcc(e.target.value)}
                 placeholder="Leave blank if complete"
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
               />
             </div>
 
@@ -795,18 +961,22 @@ export function AdminReturnsView() {
                 type="text"
                 value={remarks}
                 onChange={(e) => setRemarks(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
               />
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setReturnTarget(null)} className="px-4 py-2 text-sm border border-slate-300 rounded-md">
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setReturnTarget(null)}
+                className="w-full sm:w-auto px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm border border-slate-300 rounded-md"
+              >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className="px-4 py-2 text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md disabled:opacity-50"
+                className="w-full sm:w-auto px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md disabled:opacity-50"
               >
                 {submitting ? 'Saving...' : 'Confirm Physical Return'}
               </button>
@@ -857,50 +1027,80 @@ export function AdminBorrowedAndOverdueView({ onlyOverdue }: { onlyOverdue: bool
             {onlyOverdue ? 'Zero overdue equipment records.' : 'No equipment is currently borrowed.'}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
-                <tr>
-                  <th className="py-3 px-4 font-medium">Asset Code</th>
-                  <th className="py-3 px-4 font-medium">Equipment</th>
-                  <th className="py-3 px-4 font-medium">Borrower</th>
-                  <th className="py-3 px-4 font-medium">Department</th>
-                  <th className="py-3 px-4 font-medium">Issued On</th>
-                  <th className="py-3 px-4 font-medium">Expected Return</th>
-                  <th className="py-3 px-4 font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {rows.map((r) => {
-                  const daysOverdue = Number(r.days_overdue || 0);
-                  return (
-                    <tr key={String(r.id)} className="hover:bg-slate-50">
-                      <td className="py-3 px-4 font-mono font-semibold text-slate-900">{String(r.asset_code)}</td>
-                      <td className="py-3 px-4 font-medium text-slate-900">{String(r.equipment_name)}</td>
-                      <td className="py-3 px-4">
-                        <div className="text-slate-900">{String(r.borrower_name)}</div>
-                        <div className="text-xs text-slate-500">{String(r.borrower_phone)}</div>
-                      </td>
-                      <td className="py-3 px-4 text-slate-700">{String(r.department_name)}</td>
-                      <td className="py-3 px-4 text-xs font-mono tabular-nums text-slate-600">
-                        {formatDateOnly(String(r.issued_at))}
-                      </td>
-                      <td className="py-3 px-4 text-xs font-mono tabular-nums text-slate-900">
-                        {formatDateOnly(String(r.expected_return_date))}
-                      </td>
-                      <td className="py-3 px-4">
-                        {daysOverdue > 0 ? (
-                          <StatusTag status="OVERDUE" customLabel={`${daysOverdue}d Overdue`} />
-                        ) : (
-                          <StatusTag status="BORROWED" />
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <>
+            <div className="md:hidden divide-y divide-slate-200">
+              {rows.map((r) => {
+                const daysOverdue = Number(r.days_overdue || 0);
+                return (
+                  <div key={String(r.id)} className="p-4 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-mono text-xs font-semibold text-slate-900">{String(r.asset_code)}</div>
+                        <div className="text-sm font-semibold text-slate-900 mt-0.5">{String(r.equipment_name)}</div>
+                      </div>
+                      {daysOverdue > 0 ? (
+                        <StatusTag status="OVERDUE" customLabel={`${daysOverdue}d Overdue`} />
+                      ) : (
+                        <StatusTag status="BORROWED" />
+                      )}
+                    </div>
+                    <div className="text-xs text-slate-700">
+                      <span className="font-medium text-slate-900">{String(r.borrower_name)}</span> ({String(r.borrower_phone)}) · {String(r.department_name)}
+                    </div>
+                    <div className="flex flex-wrap justify-between gap-2 text-xs text-slate-500 font-mono tabular-nums">
+                      <span>Issued: {formatDateOnly(String(r.issued_at))}</span>
+                      <span className="text-slate-900">Due: {formatDateOnly(String(r.expected_return_date))}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th className="py-3 px-4 font-medium">Asset Code</th>
+                    <th className="py-3 px-4 font-medium">Equipment</th>
+                    <th className="py-3 px-4 font-medium">Borrower</th>
+                    <th className="py-3 px-4 font-medium">Department</th>
+                    <th className="py-3 px-4 font-medium">Issued On</th>
+                    <th className="py-3 px-4 font-medium">Expected Return</th>
+                    <th className="py-3 px-4 font-medium">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {rows.map((r) => {
+                    const daysOverdue = Number(r.days_overdue || 0);
+                    return (
+                      <tr key={String(r.id)} className="hover:bg-slate-50">
+                        <td className="py-3 px-4 font-mono font-semibold text-slate-900">{String(r.asset_code)}</td>
+                        <td className="py-3 px-4 font-medium text-slate-900">{String(r.equipment_name)}</td>
+                        <td className="py-3 px-4">
+                          <div className="text-slate-900">{String(r.borrower_name)}</div>
+                          <div className="text-xs text-slate-500">{String(r.borrower_phone)}</div>
+                        </td>
+                        <td className="py-3 px-4 text-slate-700">{String(r.department_name)}</td>
+                        <td className="py-3 px-4 text-xs font-mono tabular-nums text-slate-600">
+                          {formatDateOnly(String(r.issued_at))}
+                        </td>
+                        <td className="py-3 px-4 text-xs font-mono tabular-nums text-slate-900">
+                          {formatDateOnly(String(r.expected_return_date))}
+                        </td>
+                        <td className="py-3 px-4">
+                          {daysOverdue > 0 ? (
+                            <StatusTag status="OVERDUE" customLabel={`${daysOverdue}d Overdue`} />
+                          ) : (
+                            <StatusTag status="BORROWED" />
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </div>
@@ -1002,11 +1202,11 @@ export function AdminReportsView() {
             Generate filtered operational reports directly from SQLite database records and export to CSV or Excel.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
             onClick={() => void handleExport('csv')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md whitespace-nowrap"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md whitespace-nowrap"
           >
             <Download className="w-4 h-4" aria-hidden="true" />
             <span>Export CSV</span>
@@ -1014,7 +1214,7 @@ export function AdminReportsView() {
           <button
             type="button"
             onClick={() => void handleExport('excel')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
           >
             <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
             <span>Export Excel-Compatible CSV</span>
@@ -1023,13 +1223,13 @@ export function AdminReportsView() {
       </div>
 
       {/* Filters */}
-      <div className="bg-white border border-slate-200 rounded-lg p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="sm:col-span-2">
           <label className="block text-xs font-medium text-slate-700 mb-1">Report Type</label>
           <select
             value={reportType}
             onChange={(e) => setReportType(e.target.value)}
-            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white font-medium"
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white font-medium min-h-[44px] sm:min-h-0"
           >
             {REPORT_TYPES.map((rt) => (
               <option key={rt.id} value={rt.id}>
@@ -1044,7 +1244,7 @@ export function AdminReportsView() {
             type="date"
             value={dateFrom}
             onChange={(e) => setDateFrom(e.target.value)}
-            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
           />
         </div>
         <div>
@@ -1053,7 +1253,7 @@ export function AdminReportsView() {
             type="date"
             value={dateTo}
             onChange={(e) => setDateTo(e.target.value)}
-            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
           />
         </div>
         <div>
@@ -1061,7 +1261,7 @@ export function AdminReportsView() {
           <select
             value={departmentId}
             onChange={(e) => setDepartmentId(e.target.value)}
-            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white min-h-[44px] sm:min-h-0"
           >
             <option value="">All Departments</option>
             {departments.map((d) => (
@@ -1076,7 +1276,7 @@ export function AdminReportsView() {
           <select
             value={staffId}
             onChange={(e) => setStaffId(e.target.value)}
-            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white min-h-[44px] sm:min-h-0"
           >
             <option value="">All Staff</option>
             {staffList.map((s) => (
@@ -1091,7 +1291,7 @@ export function AdminReportsView() {
           <select
             value={categoryId}
             onChange={(e) => setCategoryId(e.target.value)}
-            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white min-h-[44px] sm:min-h-0"
           >
             <option value="">All Categories</option>
             {categories.map((c) => (
@@ -1106,7 +1306,7 @@ export function AdminReportsView() {
           <select
             value={equipmentId}
             onChange={(e) => setEquipmentId(e.target.value)}
-            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white min-h-[44px] sm:min-h-0"
           >
             <option value="">All Equipment</option>
             {models.map((m) => (
@@ -1123,7 +1323,7 @@ export function AdminReportsView() {
             value={assetCode}
             onChange={(e) => setAssetCode(e.target.value)}
             placeholder="e.g., LAP-001"
-            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono uppercase"
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono uppercase min-h-[44px] sm:min-h-0"
           />
         </div>
         <div>
@@ -1131,7 +1331,7 @@ export function AdminReportsView() {
           <select
             value={status}
             onChange={(e) => setStatus(e.target.value)}
-            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white min-h-[44px] sm:min-h-0"
           >
             <option value="">Any Status</option>
             <option value="AVAILABLE">Available</option>
@@ -1145,39 +1345,58 @@ export function AdminReportsView() {
 
       {/* Report Table */}
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-medium text-slate-600 flex justify-between">
-          <span>{REPORT_TYPES.find((r) => r.id === reportType)?.label}</span>
-          <span className="font-mono tabular-nums">{rows.length} record(s)</span>
+        <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-medium text-slate-600 flex justify-between gap-2">
+          <span className="truncate">{REPORT_TYPES.find((r) => r.id === reportType)?.label}</span>
+          <span className="font-mono tabular-nums shrink-0">{rows.length} record(s)</span>
         </div>
         {loading ? (
           <div className="p-8 text-center text-sm text-slate-500">Generating report...</div>
         ) : rows.length === 0 ? (
           <div className="p-10 text-center text-sm text-slate-500">No records match the selected filters.</div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                <tr>
+          <>
+            <div className="md:hidden divide-y divide-slate-200">
+              {rows.map((row, idx) => (
+                <div key={idx} className="p-4 space-y-1.5">
                   {columns.map((col) => (
-                    <th key={col} className="py-2.5 px-3 font-semibold uppercase tracking-wider whitespace-nowrap">
-                      {col.replace(/_/g, ' ')}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {rows.map((row, idx) => (
-                  <tr key={idx} className="hover:bg-slate-50">
-                    {columns.map((col) => (
-                      <td key={col} className="py-2.5 px-3 text-slate-800 whitespace-nowrap font-mono">
+                    <div key={col} className="flex items-start justify-between gap-3 text-xs">
+                      <span className="text-slate-500 uppercase tracking-wide shrink-0">
+                        {col.replace(/_/g, ' ')}
+                      </span>
+                      <span className="font-mono text-slate-900 text-right break-words">
                         {row[col] == null || row[col] === '' ? '—' : String(row[col])}
-                      </td>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                  <tr>
+                    {columns.map((col) => (
+                      <th key={col} className="py-2.5 px-3 font-semibold uppercase tracking-wider whitespace-nowrap">
+                        {col.replace(/_/g, ' ')}
+                      </th>
                     ))}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {rows.map((row, idx) => (
+                    <tr key={idx} className="hover:bg-slate-50">
+                      {columns.map((col) => (
+                        <td key={col} className="py-2.5 px-3 text-slate-800 whitespace-nowrap font-mono">
+                          {row[col] == null || row[col] === '' ? '—' : String(row[col])}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </div>
@@ -1209,14 +1428,14 @@ export function AdminAuditLogsView() {
       </div>
 
       <div className="bg-white border border-slate-200 rounded-lg p-4">
-        <div className="relative max-w-md">
+        <div className="relative w-full sm:max-w-md">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search audit events, users, or descriptions..."
-            className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-md"
+            className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
           />
         </div>
       </div>
@@ -1225,40 +1444,65 @@ export function AdminAuditLogsView() {
         {loading ? (
           <div className="p-8 text-center text-sm text-slate-500">Loading audit logs...</div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                <tr>
-                  <th className="py-3 px-4 font-medium">Timestamp</th>
-                  <th className="py-3 px-4 font-medium">Actor</th>
-                  <th className="py-3 px-4 font-medium">Action</th>
-                  <th className="py-3 px-4 font-medium">Entity</th>
-                  <th className="py-3 px-4 font-medium">Description</th>
-                  <th className="py-3 px-4 font-medium">IP Address</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {logs.map((l) => (
-                  <tr key={String(l.id)} className="hover:bg-slate-50">
-                    <td className="py-2.5 px-4 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+          <>
+            <div className="md:hidden divide-y divide-slate-200">
+              {logs.map((l) => (
+                <div key={String(l.id)} className="p-4 space-y-1.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="font-mono text-xs font-semibold text-[#0B1F3A]">{String(l.action)}</span>
+                    <span className="font-mono text-[11px] tabular-nums text-slate-500">
                       {formatDateTime(String(l.created_at))}
-                    </td>
-                    <td className="py-2.5 px-4 font-medium text-slate-900 whitespace-nowrap">
-                      {l.full_name ? `${String(l.full_name)} (${String(l.username)})` : 'System'}
-                    </td>
-                    <td className="py-2.5 px-4 font-mono font-semibold text-[#0B1F3A] whitespace-nowrap">
-                      {String(l.action)}
-                    </td>
-                    <td className="py-2.5 px-4 font-mono text-slate-600 whitespace-nowrap">
+                    </span>
+                  </div>
+                  <div className="text-xs font-medium text-slate-900">
+                    {l.full_name ? `${String(l.full_name)} (${String(l.username)})` : 'System'}
+                  </div>
+                  <div className="text-xs text-slate-700">{String(l.description)}</div>
+                  <div className="flex justify-between gap-2 text-[11px] font-mono text-slate-500">
+                    <span>
                       {String(l.entity_type)} {l.entity_id ? `#${String(l.entity_id)}` : ''}
-                    </td>
-                    <td className="py-2.5 px-4 text-slate-700">{String(l.description)}</td>
-                    <td className="py-2.5 px-4 font-mono text-slate-500 whitespace-nowrap">{String(l.ip_address || '—')}</td>
+                    </span>
+                    <span>IP: {String(l.ip_address || '—')}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th className="py-3 px-4 font-medium">Timestamp</th>
+                    <th className="py-3 px-4 font-medium">Actor</th>
+                    <th className="py-3 px-4 font-medium">Action</th>
+                    <th className="py-3 px-4 font-medium">Entity</th>
+                    <th className="py-3 px-4 font-medium">Description</th>
+                    <th className="py-3 px-4 font-medium">IP Address</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {logs.map((l) => (
+                    <tr key={String(l.id)} className="hover:bg-slate-50">
+                      <td className="py-2.5 px-4 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                        {formatDateTime(String(l.created_at))}
+                      </td>
+                      <td className="py-2.5 px-4 font-medium text-slate-900 whitespace-nowrap">
+                        {l.full_name ? `${String(l.full_name)} (${String(l.username)})` : 'System'}
+                      </td>
+                      <td className="py-2.5 px-4 font-mono font-semibold text-[#0B1F3A] whitespace-nowrap">
+                        {String(l.action)}
+                      </td>
+                      <td className="py-2.5 px-4 font-mono text-slate-600 whitespace-nowrap">
+                        {String(l.entity_type)} {l.entity_id ? `#${String(l.entity_id)}` : ''}
+                      </td>
+                      <td className="py-2.5 px-4 text-slate-700">{String(l.description)}</td>
+                      <td className="py-2.5 px-4 font-mono text-slate-500 whitespace-nowrap">{String(l.ip_address || '—')}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </div>
@@ -1339,7 +1583,7 @@ export function AdminSettingsView() {
         </div>
       )}
 
-      <form onSubmit={handleSave} className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+      <form onSubmit={handleSave} className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">Hospital Name</label>
@@ -1347,7 +1591,7 @@ export function AdminSettingsView() {
               type="text"
               value={settings.hospital_name || ''}
               onChange={(e) => setSettings({ ...settings, hospital_name: e.target.value })}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
             />
           </div>
           <div>
@@ -1356,7 +1600,7 @@ export function AdminSettingsView() {
               type="text"
               value={settings.department_name || ''}
               onChange={(e) => setSettings({ ...settings, department_name: e.target.value })}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
             />
           </div>
           <div>
@@ -1367,7 +1611,7 @@ export function AdminSettingsView() {
               max={168}
               value={settings.reservation_expiry_hours || '24'}
               onChange={(e) => setSettings({ ...settings, reservation_expiry_hours: e.target.value })}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono min-h-[44px] sm:min-h-0"
             />
           </div>
           <div>
@@ -1378,7 +1622,7 @@ export function AdminSettingsView() {
               max={20}
               value={settings.max_login_attempts || '5'}
               onChange={(e) => setSettings({ ...settings, max_login_attempts: e.target.value })}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono min-h-[44px] sm:min-h-0"
             />
           </div>
         </div>
@@ -1390,7 +1634,7 @@ export function AdminSettingsView() {
             onChange={(e) =>
               setSettings({ ...settings, require_biometric_for_sensitive_admin: e.target.checked ? 'true' : 'false' })
             }
-            className="mt-1 rounded border-slate-300"
+            className="mt-1 rounded border-slate-300 w-4 h-4 shrink-0"
           />
           <span>
             <strong className="text-slate-900 block">Require Biometric Step-Up Verification for Sensitive Admin Operations</strong>
@@ -1404,7 +1648,7 @@ export function AdminSettingsView() {
           <button
             type="submit"
             disabled={saving}
-            className="px-4 py-2 text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md"
+            className="w-full sm:w-auto px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md"
           >
             {saving ? 'Saving...' : 'Save Settings'}
           </button>
@@ -1412,8 +1656,8 @@ export function AdminSettingsView() {
       </form>
 
       {/* SMTP & Failed Emails */}
-      <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
-        <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+      <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
           <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
             <Mail className="w-4 h-4 text-[#0B1F3A]" aria-hidden="true" />
             <span>SMTP Email Delivery Status</span>
@@ -1430,17 +1674,17 @@ export function AdminSettingsView() {
         {failedEmails.length > 0 && (
           <div className="border border-slate-200 rounded-md divide-y divide-slate-200">
             {failedEmails.map((fe) => (
-              <div key={String(fe.id)} className="p-3 flex items-center justify-between gap-3 text-xs">
-                <div>
-                  <div className="font-semibold text-slate-900">
+              <div key={String(fe.id)} className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                <div className="min-w-0">
+                  <div className="font-semibold text-slate-900 break-words">
                     {String(fe.title)} → {String(fe.recipient_email)}
                   </div>
-                  <div className="text-red-700 mt-0.5">{String(fe.email_error)}</div>
+                  <div className="text-red-700 mt-0.5 break-words">{String(fe.email_error)}</div>
                 </div>
                 <button
                   type="button"
                   onClick={() => void retryEmail(Number(fe.id))}
-                  className="px-3 py-1 bg-white border border-slate-300 rounded font-medium hover:bg-slate-50 whitespace-nowrap"
+                  className="w-full sm:w-auto px-3 py-2 sm:py-1 min-h-[40px] sm:min-h-0 bg-white border border-slate-300 rounded font-medium hover:bg-slate-50 whitespace-nowrap"
                 >
                   Retry Send
                 </button>
@@ -1451,26 +1695,26 @@ export function AdminSettingsView() {
       </div>
 
       {/* Database Backup */}
-      <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+      <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4">
         <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2 border-b border-slate-200 pb-3">
           <Database className="w-4 h-4 text-[#0B1F3A]" aria-hidden="true" />
           <span>Database Backup &amp; Schema Export</span>
         </h3>
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-col sm:flex-row flex-wrap gap-3">
           <button
             type="button"
             onClick={() => void downloadAuthenticatedFile('/api/admin/backup/json', 'lubaga_it_backup.json')}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm font-medium text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md"
           >
-            <Download className="w-4 h-4" aria-hidden="true" />
+            <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>Download Full Database Snapshot (JSON)</span>
           </button>
           <button
             type="button"
             onClick={() => void downloadAuthenticatedFile('/api/admin/backup/schema-sql', 'lubaga_it_equipment_mysql_schema.sql')}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-md"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-md"
           >
-            <ShieldAlert className="w-4 h-4" aria-hidden="true" />
+            <ShieldAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>Download MySQL InnoDB Reference Schema (.sql)</span>
           </button>
         </div>

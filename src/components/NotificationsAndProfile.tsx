@@ -60,7 +60,7 @@ export function NotificationsView({ onUnreadChange }: { onUnreadChange: (count: 
           <button
             type="button"
             onClick={markAllRead}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md transition-colors whitespace-nowrap"
+            className="w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md transition-colors whitespace-nowrap"
           >
             <CheckCheck className="w-4 h-4" aria-hidden="true" />
             <span>Mark All Read ({unreadCount})</span>
@@ -114,7 +114,7 @@ export function NotificationsView({ onUnreadChange }: { onUnreadChange: (count: 
                 <button
                   type="button"
                   onClick={() => markRead(item.id)}
-                  className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-100 whitespace-nowrap shrink-0 self-start"
+                  className="min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-100 whitespace-nowrap shrink-0 self-start"
                 >
                   Mark Read
                 </button>
@@ -216,13 +216,13 @@ export function ProfileAndSecurityView({
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Profile Form */}
-        <div className="bg-white border border-slate-200 rounded-lg p-6">
+        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6">
           <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2 border-b border-slate-200 pb-3">
             <User className="w-4 h-4 text-[#0B1F3A]" aria-hidden="true" />
             <span>Staff Account Information</span>
           </h3>
 
-          <div className="mt-4 grid grid-cols-2 gap-3 text-xs bg-slate-50 border border-slate-200 rounded-md p-3">
+          <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-slate-50 border border-slate-200 rounded-md p-3">
             <div>
               <span className="text-slate-500 block">Staff Number</span>
               <span className="font-mono font-medium text-slate-900">{user.staff_number}</span>
@@ -283,7 +283,7 @@ export function ProfileAndSecurityView({
             <button
               type="submit"
               disabled={profileSaving}
-              className="px-4 py-2 bg-[#0B1F3A] hover:bg-[#14325B] text-white text-sm font-medium rounded-md transition-colors disabled:opacity-50"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2 bg-[#0B1F3A] hover:bg-[#14325B] text-white text-sm font-medium rounded-md transition-colors disabled:opacity-50"
             >
               {profileSaving ? 'Saving...' : 'Save Profile'}
             </button>
@@ -291,7 +291,7 @@ export function ProfileAndSecurityView({
         </div>
 
         {/* Password Change Form */}
-        <div className="bg-white border border-slate-200 rounded-lg p-6">
+        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6">
           <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2 border-b border-slate-200 pb-3">
             <KeyRound className="w-4 h-4 text-[#0B1F3A]" aria-hidden="true" />
             <span>Change Account Password</span>
@@ -344,7 +344,7 @@ export function ProfileAndSecurityView({
             <button
               type="submit"
               disabled={pwSaving}
-              className="px-4 py-2 bg-[#0B1F3A] hover:bg-[#14325B] text-white text-sm font-medium rounded-md transition-colors disabled:opacity-50"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2 bg-[#0B1F3A] hover:bg-[#14325B] text-white text-sm font-medium rounded-md transition-colors disabled:opacity-50"
             >
               {pwSaving ? 'Updating...' : 'Update Password'}
             </button>

@@ -257,14 +257,17 @@ export function AuthView({
               setAuthMethod('password');
               setError('');
             }}
-            className={`flex items-center justify-center gap-2 py-2 px-3 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+            className={`min-h-[44px] sm:min-h-0 flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-2 sm:px-3 text-[11px] sm:text-xs font-semibold rounded-md transition-colors min-w-0 ${
               authMethod === 'password'
                 ? 'bg-white text-[#0B0B14] shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             <KeyRound className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>Username &amp; Password</span>
+            <span className="truncate">
+              <span className="sm:hidden">Password</span>
+              <span className="hidden sm:inline">Username &amp; Password</span>
+            </span>
           </button>
           <button
             type="button"
@@ -272,14 +275,17 @@ export function AuthView({
               setAuthMethod('biometric');
               setError('');
             }}
-            className={`flex items-center justify-center gap-2 py-2 px-3 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+            className={`min-h-[44px] sm:min-h-0 flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-2 sm:px-3 text-[11px] sm:text-xs font-semibold rounded-md transition-colors min-w-0 ${
               authMethod === 'biometric'
                 ? 'bg-white text-[#0B0B14] shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             <Fingerprint className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>Biometric Passkey</span>
+            <span className="truncate">
+              <span className="sm:hidden">Biometrics</span>
+              <span className="hidden sm:inline">Biometric Passkey</span>
+            </span>
           </button>
         </div>
 
@@ -398,10 +404,10 @@ export function AuthView({
   }
 
   return (
-    <div className="min-h-screen bg-[#0B0B14] text-slate-900 flex flex-col">
+    <div className="min-h-screen bg-[#0B0B14] text-slate-900 flex flex-col overflow-x-hidden">
       {/* Clean 3-Zone Top Navigation Bar */}
       <header className="bg-white/95 backdrop-blur border-b border-slate-200 sticky top-0 z-40">
-        <div className="max-w-[1280px] mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-8">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-8 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
           <a
             href="#portal"
             className="text-base sm:text-lg font-bold tracking-tight text-[#0B0B14] whitespace-nowrap shrink-0"
@@ -425,7 +431,7 @@ export function AuthView({
             <button
               type="button"
               onClick={() => jumpToStaffPortal(staffMode === 'register' ? 'signin' : 'register')}
-              className="px-4 py-2 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="min-h-[40px] px-3.5 sm:px-4 py-2 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               {staffMode === 'register' ? 'Staff Sign In' : 'Create Account'}
             </button>
@@ -436,7 +442,7 @@ export function AuthView({
       {/* Hero + Portal Workspace on Deep Obsidian Midnight with Luminous Indigo-Amber Glow */}
       <section
         id="portal"
-        className="relative overflow-hidden bg-[#0B0B14] text-white py-12 sm:py-16 lg:py-20 px-5 sm:px-8"
+        className="relative overflow-hidden bg-[#0B0B14] text-white py-8 sm:py-16 lg:py-20 px-4 sm:px-8"
       >
         {/* Subtle Luminous Ambient Light Rays */}
         <div
@@ -452,11 +458,11 @@ export function AuthView({
           aria-hidden="true"
         />
 
-        <div className="relative z-10 max-w-[1280px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-          {/* Left Hero Column */}
-          <div className="lg:col-span-6 space-y-6">
-            <div>
-              <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-white p-1 shadow-[0_0_40px_rgba(99,102,241,0.35)] mb-6 overflow-hidden">
+        <div className="relative z-10 max-w-[1280px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-x-12 lg:gap-y-6 items-start lg:items-center">
+          {/* Hero Branding (Top on both mobile and desktop left column) */}
+          <div className="lg:col-span-6 lg:col-start-1 lg:row-start-1">
+            <div className="flex sm:block items-center gap-4">
+              <div className="w-16 h-16 sm:w-28 sm:h-28 rounded-full bg-white p-0.5 sm:p-1 shadow-[0_0_40px_rgba(99,102,241,0.35)] sm:mb-6 overflow-hidden shrink-0">
                 <img
                   src="/assets/aistudio/Screenshot_2026-11-18_124954_3c9fb603.png"
                   alt="Uganda Martyrs' Hospital Lubaga Logo"
@@ -464,55 +470,33 @@ export function AuthView({
                 />
               </div>
 
-              <div className="text-xs font-semibold tracking-wider uppercase text-amber-300/90">
-                Uganda Martyrs&apos; Hospital Lubaga
+              <div className="min-w-0">
+                <div className="text-[11px] sm:text-xs font-semibold tracking-wider uppercase text-amber-300/90">
+                  Uganda Martyrs&apos; Hospital Lubaga
+                </div>
+
+                <h1 className="mt-1 sm:mt-3 text-2xl sm:text-5xl font-bold tracking-tight text-white leading-[1.15] text-balance">
+                  IT Equipment{' '}
+                  <span className="bg-gradient-to-r from-[#818CF8] via-[#C084FC] to-[#FB923C] bg-clip-text text-transparent">
+                    Requisition &amp; Accountability Desk
+                  </span>
+                </h1>
               </div>
-
-              <h1 className="mt-3 text-3xl sm:text-5xl font-bold tracking-tight text-white leading-[1.12] text-balance">
-                IT Equipment{' '}
-                <span className="bg-gradient-to-r from-[#818CF8] via-[#C084FC] to-[#FB923C] bg-clip-text text-transparent">
-                  Requisition &amp; Accountability Desk
-                </span>
-              </h1>
-
-              <p className="mt-4 text-sm sm:text-base text-slate-300 leading-relaxed max-w-xl">
-                Centralized digital control for hospital IT inventory, staff equipment requests, unit reservations, physical desk issuance, and verified returns.
-              </p>
             </div>
 
-            {/* 4-Card Luminous Dark Glass Process Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
-              <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3.5">
-                <div className="text-[11px] font-medium text-indigo-300">01. Request</div>
-                <div className="mt-2 text-xs font-semibold text-white">Staff Requisition</div>
-                <p className="mt-1 text-[11px] text-slate-400 leading-snug">Submit gear needs by department</p>
-              </div>
-              <div className="rounded-xl bg-white/[0.04] border border-indigo-400/30 p-3.5 shadow-[0_8px_28px_-10px_rgba(99,102,241,0.45)]">
-                <div className="text-[11px] font-medium text-violet-300">02. Approve</div>
-                <div className="mt-2 text-xs font-semibold text-white">Unit Reservation</div>
-                <p className="mt-1 text-[11px] text-slate-400 leading-snug">Hold verified stock units</p>
-              </div>
-              <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3.5">
-                <div className="text-[11px] font-medium text-amber-300">03. Issue</div>
-                <div className="mt-2 text-xs font-semibold text-white">Desk Handover</div>
-                <p className="mt-1 text-[11px] text-slate-400 leading-snug">Track active custody</p>
-              </div>
-              <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3.5">
-                <div className="text-[11px] font-medium text-emerald-300">04. Return</div>
-                <div className="mt-2 text-xs font-semibold text-white">Audit &amp; Restock</div>
-                <p className="mt-1 text-[11px] text-slate-400 leading-snug">Inspect and close loans</p>
-              </div>
-            </div>
+            <p className="mt-3 sm:mt-4 text-sm sm:text-base text-slate-300 leading-relaxed max-w-xl">
+              Centralized digital control for hospital IT inventory, staff equipment requests, unit reservations, physical desk issuance, and verified returns.
+            </p>
           </div>
 
-          {/* Right Portal Card */}
-          <div id="portal-card" className="lg:col-span-6">
+          {/* Right Portal Card (Appears right below title on phone, and on right column on laptop) */}
+          <div id="portal-card" className="lg:col-span-6 lg:col-start-7 lg:row-start-1 lg:row-span-2">
             <div className="w-full max-w-xl lg:ml-auto bg-white border border-white/20 rounded-xl shadow-[0_24px_64px_-16px_rgba(99,102,241,0.4)] overflow-hidden">
               {portal === 'STAFF' ? (
-                <div className="p-6 sm:p-8">
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
+                <div className="p-5 sm:p-8">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-4">
                     <div>
-                      <h2 className="text-xl font-bold text-[#0B0B14]">Hospital Staff Portal</h2>
+                      <h2 className="text-lg sm:text-xl font-bold text-[#0B0B14]">Hospital Staff Portal</h2>
                       <p className="mt-0.5 text-xs text-slate-600">
                         {staffMode === 'register'
                           ? 'Create your staff account first, then sign in to access the portal.'
@@ -520,11 +504,11 @@ export function AuthView({
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200 shrink-0">
+                    <div className="grid grid-cols-2 sm:flex items-center gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200 shrink-0">
                       <button
                         type="button"
                         onClick={() => switchStaffMode('signin')}
-                        className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                        className={`min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                           staffMode === 'signin'
                             ? 'bg-white text-[#0B0B14] shadow-sm'
                             : 'text-slate-600 hover:text-slate-900'
@@ -535,7 +519,7 @@ export function AuthView({
                       <button
                         type="button"
                         onClick={() => switchStaffMode('register')}
-                        className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                        className={`min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                           staffMode === 'register'
                             ? 'bg-white text-[#0B0B14] shadow-sm'
                             : 'text-slate-600 hover:text-slate-900'
@@ -727,12 +711,12 @@ export function AuthView({
                   )}
 
                   {/* Bottom IT Administrator Portal Trigger */}
-                  <div className="mt-6 -mx-6 -mb-6 sm:-mx-8 sm:-mb-8 px-6 sm:px-8 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3">
+                  <div className="mt-6 -mx-5 -mb-5 sm:-mx-8 sm:-mb-8 px-5 sm:px-8 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
                     <span className="text-xs text-slate-500">IT Department Desk Access</span>
                     <button
                       type="button"
                       onClick={() => switchPortal('ADMIN')}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0B0B14] bg-white border border-slate-300 rounded-lg hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
+                      className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0B0B14] bg-white border border-slate-300 rounded-lg hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
                     >
                       <ShieldCheck className="w-3.5 h-3.5 text-[#2563EB] shrink-0" aria-hidden="true" />
                       <span>IT Administrator</span>
@@ -742,7 +726,7 @@ export function AuthView({
               ) : (
                 <div>
                   {/* Specialized IT Administrator Portal Header Strip */}
-                  <div className="bg-[#0B0B14] text-white px-6 sm:px-8 py-4 flex items-center justify-between gap-4 border-b border-white/10">
+                  <div className="bg-[#0B0B14] text-white px-5 sm:px-8 py-4 flex items-center justify-between gap-4 border-b border-white/10">
                     <div>
                       <h2 className="text-lg font-bold tracking-tight text-white">IT Administrator</h2>
                       <p className="text-xs text-slate-300 mt-0.5">
@@ -754,7 +738,7 @@ export function AuthView({
                     <ShieldCheck className="w-6 h-6 text-indigo-300 shrink-0" aria-hidden="true" />
                   </div>
 
-                  <div className="p-6 sm:p-8">
+                  <div className="p-5 sm:p-8">
                     {setupStatus?.hasAdmin !== false ? (
                       <div>
                         {renderSignInForm('ADMIN')}
@@ -924,6 +908,30 @@ export function AuthView({
                   </div>
                 </div>
               )}
+            </div>
+          </div>
+
+          {/* 4-Card Luminous Dark Glass Process Grid (Below card on phone, left column row 2 on laptop) */}
+          <div className="lg:col-span-6 lg:col-start-1 lg:row-start-2 grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3.5">
+              <div className="text-[11px] font-medium text-indigo-300">01. Request</div>
+              <div className="mt-2 text-xs font-semibold text-white">Staff Requisition</div>
+              <p className="mt-1 text-[11px] text-slate-400 leading-snug">Submit gear needs by department</p>
+            </div>
+            <div className="rounded-xl bg-white/[0.04] border border-indigo-400/30 p-3.5 shadow-[0_8px_28px_-10px_rgba(99,102,241,0.45)]">
+              <div className="text-[11px] font-medium text-violet-300">02. Approve</div>
+              <div className="mt-2 text-xs font-semibold text-white">Unit Reservation</div>
+              <p className="mt-1 text-[11px] text-slate-400 leading-snug">Hold verified stock units</p>
+            </div>
+            <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3.5">
+              <div className="text-[11px] font-medium text-amber-300">03. Issue</div>
+              <div className="mt-2 text-xs font-semibold text-white">Desk Handover</div>
+              <p className="mt-1 text-[11px] text-slate-400 leading-snug">Track active custody</p>
+            </div>
+            <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3.5">
+              <div className="text-[11px] font-medium text-emerald-300">04. Return</div>
+              <div className="mt-2 text-xs font-semibold text-white">Audit &amp; Restock</div>
+              <p className="mt-1 text-[11px] text-slate-400 leading-snug">Inspect and close loans</p>
             </div>
           </div>
         </div>
@@ -1114,10 +1122,10 @@ export function ForcePasswordChangeView({
   }
 
   return (
-    <div className="min-h-screen bg-[#0B0B14] flex items-center justify-center p-6">
+    <div className="min-h-screen bg-[#0B0B14] flex items-center justify-center p-4 sm:p-6">
       <div className="w-full max-w-2xl space-y-6">
-        <div className="bg-white border border-slate-200 rounded-xl shadow-[0_24px_64px_-16px_rgba(99,102,241,0.35)] p-6 sm:p-8">
-          <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
+        <div className="bg-white border border-slate-200 rounded-xl shadow-[0_24px_64px_-16px_rgba(99,102,241,0.35)] p-5 sm:p-8">
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4">
             <div>
               <h2 className="text-lg font-bold text-[#0B0B14]">Mandatory First-Login Security Setup</h2>
               <p className="mt-1 text-sm text-slate-600">
@@ -1127,7 +1135,7 @@ export function ForcePasswordChangeView({
             <button
               type="button"
               onClick={onLogout}
-              className="px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+              className="min-h-[40px] px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
             >
               Sign Out
             </button>
@@ -1143,7 +1151,7 @@ export function ForcePasswordChangeView({
                   required
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
-                  className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                  className="w-full h-11 sm:h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                 />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1155,7 +1163,7 @@ export function ForcePasswordChangeView({
                     minLength={6}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                    className="w-full h-11 sm:h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                   />
                 </div>
                 <div>
@@ -1166,7 +1174,7 @@ export function ForcePasswordChangeView({
                     minLength={6}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
-                    className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                    className="w-full h-11 sm:h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                   />
                 </div>
               </div>
@@ -1176,7 +1184,7 @@ export function ForcePasswordChangeView({
               <button
                 type="submit"
                 disabled={saving}
-                className="px-5 py-2.5 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold rounded-lg transition-colors disabled:opacity-50"
+                className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold rounded-lg transition-colors disabled:opacity-50"
               >
                 {saving ? 'Updating Password...' : 'Update Password & Continue'}
               </button>
@@ -1191,7 +1199,7 @@ export function ForcePasswordChangeView({
                 <button
                   type="button"
                   onClick={() => updatedUser && onCompleted(updatedUser)}
-                  className="px-5 py-2.5 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold rounded-lg transition-colors"
+                  className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold rounded-lg transition-colors"
                 >
                   Continue to Dashboard
                 </button>

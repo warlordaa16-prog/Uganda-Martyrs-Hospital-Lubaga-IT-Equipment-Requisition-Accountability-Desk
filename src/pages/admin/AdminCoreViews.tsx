@@ -225,18 +225,18 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
             Live equipment custody, active reservations, overdue tracking, and requisition queues.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
             onClick={() => onNavigate('requisitions')}
-            className="px-3.5 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md transition-colors whitespace-nowrap"
+            className="flex-1 sm:flex-none justify-center px-3.5 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md transition-colors whitespace-nowrap"
           >
             Review Requisitions ({data.summary.pendingRequisitions})
           </button>
           <button
             type="button"
             onClick={() => onNavigate('returns')}
-            className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap"
+            className="flex-1 sm:flex-none justify-center px-3.5 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap"
           >
             Record Return
           </button>
@@ -250,7 +250,7 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
             key={card.label}
             type="button"
             onClick={card.action}
-            className="text-left bg-white border border-slate-200 hover:border-slate-300 rounded-lg p-4 transition-colors"
+            className="text-left bg-white border border-slate-200 hover:border-slate-300 rounded-lg p-3.5 sm:p-4 transition-colors"
           >
             <div className="text-xs font-medium text-slate-500 leading-snug">{card.label}</div>
             <div className={`mt-2 text-2xl font-bold font-mono tabular-nums ${card.tone}`}>{card.value}</div>
@@ -261,17 +261,40 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
       {/* Overdue Alert Table (prominent if overdue exists) */}
       {data.overdueItems.length > 0 && (
         <div className="bg-white border border-red-300 rounded-lg overflow-hidden">
-          <div className="px-5 py-3.5 bg-red-50 border-b border-red-200 flex items-center justify-between">
+          <div className="px-4 sm:px-5 py-3.5 bg-red-50 border-b border-red-200 flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-red-900">Overdue Equipment Requiring Immediate Return</h3>
             <button
               type="button"
               onClick={() => onNavigate('overdue')}
-              className="text-xs font-semibold text-red-800 hover:underline"
+              className="text-xs font-semibold text-red-800 hover:underline min-h-[36px] sm:min-h-0 flex items-center"
             >
               Open Overdue Tracker
             </button>
           </div>
-          <div className="overflow-x-auto">
+
+          <div className="md:hidden divide-y divide-red-100">
+            {data.overdueItems.map((item) => (
+              <div key={String(item.id)} className="p-4 space-y-2 bg-red-50/20">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="font-mono text-xs font-semibold text-slate-900">{String(item.asset_code)}</div>
+                    <div className="text-sm font-semibold text-slate-900 mt-0.5">{String(item.equipment_name)}</div>
+                  </div>
+                  <span className="font-mono text-xs font-bold text-red-700 tabular-nums shrink-0">
+                    {String(item.days_overdue)}d overdue
+                  </span>
+                </div>
+                <div className="text-xs text-slate-700">
+                  {String(item.borrower_name)} · {String(item.department_name)}
+                </div>
+                <div className="text-xs text-slate-500 font-mono tabular-nums">
+                  Due: {formatDateOnly(String(item.expected_return_date))}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
                 <tr>
@@ -305,27 +328,27 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
       )}
 
       {/* 5 Chart.js Analytics Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="bg-white border border-slate-200 rounded-lg p-5">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5">
+        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5">
           <h3 className="text-sm font-semibold text-slate-900 mb-3">Equipment Availability Distribution</h3>
           <ChartCanvas config={availabilityConfig} heightClass="h-56" />
         </div>
-        <div className="bg-white border border-slate-200 rounded-lg p-5 lg:col-span-2">
+        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 lg:col-span-2">
           <h3 className="text-sm font-semibold text-slate-900 mb-3">Equipment Borrowing Trends (Monthly)</h3>
           <ChartCanvas config={trendsConfig} heightClass="h-56" />
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="bg-white border border-slate-200 rounded-lg p-5">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5">
+        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5">
           <h3 className="text-sm font-semibold text-slate-900 mb-3">Most Frequently Borrowed Equipment</h3>
           <ChartCanvas config={topEquipConfig} heightClass="h-56" />
         </div>
-        <div className="bg-white border border-slate-200 rounded-lg p-5">
+        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5">
           <h3 className="text-sm font-semibold text-slate-900 mb-3">Department Borrowing Statistics</h3>
           <ChartCanvas config={deptConfig} heightClass="h-56" />
         </div>
-        <div className="bg-white border border-slate-200 rounded-lg p-5">
+        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5">
           <h3 className="text-sm font-semibold text-slate-900 mb-3">Outstanding vs. Overdue</h3>
           <ChartCanvas config={overdueChartConfig} heightClass="h-56" />
         </div>
@@ -333,12 +356,12 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
 
       {/* Recent Requisitions */}
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-slate-900">Recent Equipment Requisitions</h3>
           <button
             type="button"
             onClick={() => onNavigate('requisitions')}
-            className="text-xs font-medium text-[#0B1F3A] hover:underline"
+            className="text-xs font-medium text-[#0B1F3A] hover:underline min-h-[36px] sm:min-h-0 flex items-center"
           >
             Manage All
           </button>
@@ -346,36 +369,56 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
         {data.recentRequisitions.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">No requisitions submitted yet.</div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
-                <tr>
-                  <th className="py-2.5 px-4 font-medium">Req #</th>
-                  <th className="py-2.5 px-4 font-medium">Staff Member</th>
-                  <th className="py-2.5 px-4 font-medium">Department</th>
-                  <th className="py-2.5 px-4 font-medium">Items</th>
-                  <th className="py-2.5 px-4 font-medium">Required</th>
-                  <th className="py-2.5 px-4 font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {data.recentRequisitions.map((r) => (
-                  <tr key={String(r.id)} className="hover:bg-slate-50">
-                    <td className="py-2.5 px-4 font-mono text-xs font-semibold text-slate-900">{String(r.requisition_number)}</td>
-                    <td className="py-2.5 px-4 text-slate-900">{String(r.staff_name)}</td>
-                    <td className="py-2.5 px-4 text-slate-600">{String(r.department_name)}</td>
-                    <td className="py-2.5 px-4 text-slate-700">{String(r.items_summary || '—')}</td>
-                    <td className="py-2.5 px-4 font-mono text-xs tabular-nums text-slate-600">
-                      {formatDateOnly(String(r.required_date))}
-                    </td>
-                    <td className="py-2.5 px-4">
-                      <StatusTag status={String(r.status)} />
-                    </td>
+          <>
+            <div className="md:hidden divide-y divide-slate-200">
+              {data.recentRequisitions.map((r) => (
+                <div key={String(r.id)} className="p-4 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-mono text-xs font-semibold text-slate-900">{String(r.requisition_number)}</div>
+                      <div className="text-sm font-medium text-slate-900 mt-0.5">{String(r.staff_name)}</div>
+                    </div>
+                    <StatusTag status={String(r.status)} />
+                  </div>
+                  <div className="text-xs text-slate-600">{String(r.department_name)}</div>
+                  <div className="text-xs text-slate-700">{String(r.items_summary || '—')}</div>
+                  <div className="text-xs text-slate-500 font-mono tabular-nums">
+                    Required: {formatDateOnly(String(r.required_date))}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th className="py-2.5 px-4 font-medium">Req #</th>
+                    <th className="py-2.5 px-4 font-medium">Staff Member</th>
+                    <th className="py-2.5 px-4 font-medium">Department</th>
+                    <th className="py-2.5 px-4 font-medium">Items</th>
+                    <th className="py-2.5 px-4 font-medium">Required</th>
+                    <th className="py-2.5 px-4 font-medium">Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {data.recentRequisitions.map((r) => (
+                    <tr key={String(r.id)} className="hover:bg-slate-50">
+                      <td className="py-2.5 px-4 font-mono text-xs font-semibold text-slate-900">{String(r.requisition_number)}</td>
+                      <td className="py-2.5 px-4 text-slate-900">{String(r.staff_name)}</td>
+                      <td className="py-2.5 px-4 text-slate-600">{String(r.department_name)}</td>
+                      <td className="py-2.5 px-4 text-slate-700">{String(r.items_summary || '—')}</td>
+                      <td className="py-2.5 px-4 font-mono text-xs tabular-nums text-slate-600">
+                        {formatDateOnly(String(r.required_date))}
+                      </td>
+                      <td className="py-2.5 px-4">
+                        <StatusTag status={String(r.status)} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </div>
@@ -556,7 +599,7 @@ export function AdminStaffView() {
         <button
           type="button"
           onClick={openCreate}
-          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md transition-colors whitespace-nowrap"
+          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md transition-colors whitespace-nowrap"
         >
           <UserPlus className="w-4 h-4" aria-hidden="true" />
           <span>Create Staff Account</span>
@@ -572,7 +615,7 @@ export function AdminStaffView() {
       )}
 
       {showForm && (
-        <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4">
           <div className="flex items-center justify-between border-b border-slate-200 pb-3">
             <h3 className="text-base font-semibold text-slate-900">
               {editingUserId ? 'Edit Staff Account' : 'Create New Hospital Staff Account'}
@@ -580,7 +623,7 @@ export function AdminStaffView() {
             <button
               type="button"
               onClick={() => setShowForm(false)}
-              className="text-xs font-medium text-slate-500 hover:text-slate-900"
+              className="text-xs font-medium text-slate-500 hover:text-slate-900 min-h-[36px] px-2"
             >
               Close
             </button>
@@ -594,7 +637,7 @@ export function AdminStaffView() {
                 placeholder="e.g., LUB-STF-014"
                 value={form.staff_number}
                 onChange={(e) => setForm({ ...form, staff_number: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
               />
             </div>
             <div>
@@ -604,7 +647,7 @@ export function AdminStaffView() {
                 required
                 value={form.full_name}
                 onChange={(e) => setForm({ ...form, full_name: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
               />
             </div>
             <div>
@@ -613,7 +656,7 @@ export function AdminStaffView() {
                 required
                 value={form.department_id}
                 onChange={(e) => setForm({ ...form, department_id: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white min-h-[44px] sm:min-h-0"
               >
                 {departments.map((d) => (
                   <option key={d.id} value={d.id}>
@@ -629,7 +672,7 @@ export function AdminStaffView() {
                 required
                 value={form.job_title}
                 onChange={(e) => setForm({ ...form, job_title: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
               />
             </div>
             <div>
@@ -639,7 +682,7 @@ export function AdminStaffView() {
                 required
                 value={form.email}
                 onChange={(e) => setForm({ ...form, email: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
               />
             </div>
             <div>
@@ -649,7 +692,7 @@ export function AdminStaffView() {
                 required
                 value={form.telephone}
                 onChange={(e) => setForm({ ...form, telephone: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
               />
             </div>
             {!editingUserId && (
@@ -661,7 +704,7 @@ export function AdminStaffView() {
                     required
                     value={form.username}
                     onChange={(e) => setForm({ ...form, username: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
                   />
                 </div>
                 <div>
@@ -672,7 +715,7 @@ export function AdminStaffView() {
                     minLength={6}
                     value={form.temporary_password}
                     onChange={(e) => setForm({ ...form, temporary_password: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
                   />
                 </div>
               </>
@@ -682,7 +725,7 @@ export function AdminStaffView() {
               <select
                 value={form.role}
                 onChange={(e) => setForm({ ...form, role: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white min-h-[44px] sm:min-h-0"
               >
                 <option value="STAFF">Hospital Staff</option>
                 <option value="ADMIN">IT Administrator</option>
@@ -691,28 +734,28 @@ export function AdminStaffView() {
           </div>
 
           {editingUserId && (
-            <label className="inline-flex items-center gap-2 text-sm text-slate-700">
+            <label className="inline-flex items-center gap-2 text-sm text-slate-700 min-h-[44px] sm:min-h-0">
               <input
                 type="checkbox"
                 checked={form.is_active}
                 onChange={(e) => setForm({ ...form, is_active: e.target.checked })}
-                className="rounded border-slate-300"
+                className="rounded border-slate-300 w-4 h-4"
               />
               <span>Account Active (uncheck to deactivate access immediately)</span>
             </label>
           )}
 
-          <div className="flex justify-end gap-3 pt-2">
+          <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 sm:gap-3 pt-2">
             <button
               type="button"
               onClick={() => setShowForm(false)}
-              className="px-4 py-2 text-sm font-medium text-slate-700 border border-slate-300 rounded-md hover:bg-slate-50"
+              className="w-full sm:w-auto px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm font-medium text-slate-700 border border-slate-300 rounded-md hover:bg-slate-50"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-4 py-2 text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md"
+              className="w-full sm:w-auto px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md"
             >
               {editingUserId ? 'Save Changes' : 'Create Account'}
             </button>
@@ -721,14 +764,14 @@ export function AdminStaffView() {
       )}
 
       <div className="bg-white border border-slate-200 rounded-lg p-4">
-        <div className="relative max-w-md">
+        <div className="relative w-full sm:max-w-md">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter staff by name, staff #, username, or department..."
-            className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-md"
+            className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
           />
         </div>
       </div>
@@ -737,74 +780,132 @@ export function AdminStaffView() {
         {loading ? (
           <div className="p-8 text-center text-sm text-slate-500">Loading staff directory...</div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
-                <tr>
-                  <th className="py-3 px-4 font-medium">Staff #</th>
-                  <th className="py-3 px-4 font-medium">Name &amp; Title</th>
-                  <th className="py-3 px-4 font-medium">Department</th>
-                  <th className="py-3 px-4 font-medium">Username</th>
-                  <th className="py-3 px-4 font-medium">Role</th>
-                  <th className="py-3 px-4 font-medium">Biometrics</th>
-                  <th className="py-3 px-4 font-medium">Status</th>
-                  <th className="py-3 px-4 font-medium text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {filtered.map((u) => (
-                  <tr key={String(u.id)} className="hover:bg-slate-50">
-                    <td className="py-3 px-4 font-mono text-xs font-semibold text-slate-900">{String(u.staff_number)}</td>
-                    <td className="py-3 px-4">
-                      <div className="font-medium text-slate-900">{String(u.full_name)}</div>
-                      <div className="text-xs text-slate-500">{String(u.job_title)} · {String(u.email)}</div>
-                    </td>
-                    <td className="py-3 px-4 text-slate-700">{String(u.department_name)}</td>
-                    <td className="py-3 px-4 font-mono text-xs text-slate-700">{String(u.username)}</td>
-                    <td className="py-3 px-4 text-xs font-medium text-slate-800">{String(u.role)}</td>
-                    <td className="py-3 px-4">
-                      <button
-                        type="button"
-                        onClick={() => void openBiometrics(u)}
-                        className="inline-flex items-center gap-1 text-xs font-mono text-[#0B1F3A] hover:underline"
-                      >
-                        <Fingerprint className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>{String(u.biometric_count || 0)} keys</span>
-                      </button>
-                    </td>
-                    <td className="py-3 px-4">
-                      {Number(u.is_active) === 1 ? (
-                        <StatusTag status="AVAILABLE" customLabel="Active" />
-                      ) : (
-                        <StatusTag status="DAMAGED" customLabel="Inactive" />
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => openEdit(u)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 border border-slate-300 rounded hover:bg-slate-100"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Edit</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setResetTarget(u);
-                          setResetPasswordVal('');
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 border border-slate-300 rounded hover:bg-slate-100"
-                      >
-                        <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Reset PW</span>
-                      </button>
-                    </td>
+          <>
+            <div className="md:hidden divide-y divide-slate-200">
+              {filtered.map((u) => (
+                <div key={String(u.id)} className="p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-mono text-xs font-semibold text-slate-900">{String(u.staff_number)}</div>
+                      <div className="text-sm font-semibold text-slate-900 mt-0.5 truncate">{String(u.full_name)}</div>
+                      <div className="text-xs text-slate-500 truncate">
+                        {String(u.job_title)} · {String(u.department_name)}
+                      </div>
+                    </div>
+                    {Number(u.is_active) === 1 ? (
+                      <StatusTag status="AVAILABLE" customLabel="Active" />
+                    ) : (
+                      <StatusTag status="DAMAGED" customLabel="Inactive" />
+                    )}
+                  </div>
+                  <div className="text-xs text-slate-600 space-y-0.5">
+                    <div className="truncate">{String(u.email)}</div>
+                    <div className="font-mono">
+                      @{String(u.username)} · {String(u.role)}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => void openBiometrics(u)}
+                      className="inline-flex items-center justify-center gap-1 px-2 py-2 min-h-[42px] text-xs font-mono font-medium text-[#0B1F3A] border border-slate-300 rounded-md hover:bg-slate-50"
+                    >
+                      <Fingerprint className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>{String(u.biometric_count || 0)} keys</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEdit(u)}
+                      className="inline-flex items-center justify-center gap-1 px-2 py-2 min-h-[42px] text-xs font-medium text-slate-700 border border-slate-300 rounded-md hover:bg-slate-50"
+                    >
+                      <Edit3 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setResetTarget(u);
+                        setResetPasswordVal('');
+                      }}
+                      className="inline-flex items-center justify-center gap-1 px-2 py-2 min-h-[42px] text-xs font-medium text-slate-700 border border-slate-300 rounded-md hover:bg-slate-50"
+                    >
+                      <KeyRound className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>Reset PW</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th className="py-3 px-4 font-medium">Staff #</th>
+                    <th className="py-3 px-4 font-medium">Name &amp; Title</th>
+                    <th className="py-3 px-4 font-medium">Department</th>
+                    <th className="py-3 px-4 font-medium">Username</th>
+                    <th className="py-3 px-4 font-medium">Role</th>
+                    <th className="py-3 px-4 font-medium">Biometrics</th>
+                    <th className="py-3 px-4 font-medium">Status</th>
+                    <th className="py-3 px-4 font-medium text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {filtered.map((u) => (
+                    <tr key={String(u.id)} className="hover:bg-slate-50">
+                      <td className="py-3 px-4 font-mono text-xs font-semibold text-slate-900">{String(u.staff_number)}</td>
+                      <td className="py-3 px-4">
+                        <div className="font-medium text-slate-900">{String(u.full_name)}</div>
+                        <div className="text-xs text-slate-500">{String(u.job_title)} · {String(u.email)}</div>
+                      </td>
+                      <td className="py-3 px-4 text-slate-700">{String(u.department_name)}</td>
+                      <td className="py-3 px-4 font-mono text-xs text-slate-700">{String(u.username)}</td>
+                      <td className="py-3 px-4 text-xs font-medium text-slate-800">{String(u.role)}</td>
+                      <td className="py-3 px-4">
+                        <button
+                          type="button"
+                          onClick={() => void openBiometrics(u)}
+                          className="inline-flex items-center gap-1 text-xs font-mono text-[#0B1F3A] hover:underline"
+                        >
+                          <Fingerprint className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{String(u.biometric_count || 0)} keys</span>
+                        </button>
+                      </td>
+                      <td className="py-3 px-4">
+                        {Number(u.is_active) === 1 ? (
+                          <StatusTag status="AVAILABLE" customLabel="Active" />
+                        ) : (
+                          <StatusTag status="DAMAGED" customLabel="Inactive" />
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => openEdit(u)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 border border-slate-300 rounded hover:bg-slate-100"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setResetTarget(u);
+                            setResetPasswordVal('');
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 border border-slate-300 rounded hover:bg-slate-100"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Reset PW</span>
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
 
@@ -820,22 +921,22 @@ export function AdminStaffView() {
           type="password"
           value={resetPasswordVal}
           onChange={(e) => setResetPasswordVal(e.target.value)}
-          placeholder="New temporary password (min 8 chars, mixed case + number)"
-          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+          placeholder="New temporary password (at least 6 characters)"
+          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
         />
       </ConfirmModal>
 
       {biometricsTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true">
-          <div className="w-full max-w-lg rounded-lg bg-white border border-slate-200 shadow-lg p-6">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 p-0 sm:p-4" role="dialog" aria-modal="true">
+          <div className="w-full max-w-lg rounded-t-2xl sm:rounded-lg bg-white border border-slate-200 shadow-lg p-5 sm:p-6 max-h-[90vh] overflow-y-auto pb-safe">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3 gap-3">
               <h3 className="text-base font-semibold text-slate-900">
                 Biometric Passkeys: {String(biometricsTarget.user.full_name)}
               </h3>
               <button
                 type="button"
                 onClick={() => setBiometricsTarget(null)}
-                className="text-xs font-medium text-slate-500 hover:text-slate-900"
+                className="text-xs font-medium text-slate-600 hover:text-slate-900 min-h-[36px] px-2.5 border border-slate-200 rounded-md"
               >
                 Close
               </button>
@@ -846,7 +947,7 @@ export function AdminStaffView() {
               ) : (
                 <div className="divide-y divide-slate-200 border border-slate-200 rounded-md">
                   {biometricsTarget.creds.map((c) => (
-                    <div key={c.id} className="p-3 flex items-center justify-between gap-3">
+                    <div key={c.id} className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
                         <div className="text-sm font-medium text-slate-900">{c.label}</div>
                         <div className="text-xs text-slate-500 tabular-nums">
@@ -856,7 +957,7 @@ export function AdminStaffView() {
                       <button
                         type="button"
                         onClick={() => void revokeBiometric(c.id)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-red-700 border border-red-200 rounded hover:bg-red-50"
+                        className="w-full sm:w-auto inline-flex items-center justify-center gap-1 px-3 py-2 sm:py-1 min-h-[42px] sm:min-h-0 text-xs font-medium text-red-700 border border-red-200 rounded hover:bg-red-50"
                       >
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Revoke</span>
@@ -933,7 +1034,7 @@ export function AdminDepartmentsView() {
       {error && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{error}</div>}
       {success && <div className="rounded-md bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800">{success}</div>}
 
-      <form onSubmit={handleSave} className="bg-white border border-slate-200 rounded-lg p-5 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
+      <form onSubmit={handleSave} className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
         <div className="sm:col-span-2">
           <label className="block text-xs font-medium text-slate-700 mb-1">Department Name</label>
           <input
@@ -942,7 +1043,7 @@ export function AdminDepartmentsView() {
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="e.g., Intensive Care Unit (ICU)"
-            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
           />
         </div>
         <div>
@@ -953,7 +1054,7 @@ export function AdminDepartmentsView() {
             value={code}
             onChange={(e) => setCode(e.target.value)}
             placeholder="e.g., ICU"
-            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono uppercase"
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono uppercase min-h-[44px] sm:min-h-0"
           />
         </div>
         <div>
@@ -963,13 +1064,13 @@ export function AdminDepartmentsView() {
             value={location}
             onChange={(e) => setLocation(e.target.value)}
             placeholder="Wing / Floor"
-            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
           />
         </div>
         <div className="flex gap-2">
           <button
             type="submit"
-            className="flex-1 px-4 py-2 text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md whitespace-nowrap"
+            className="flex-1 px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md whitespace-nowrap"
           >
             {editingId ? 'Update' : 'Add Dept'}
           </button>
@@ -983,7 +1084,7 @@ export function AdminDepartmentsView() {
                 setHod('');
                 setLocation('');
               }}
-              className="px-3 py-2 text-sm border border-slate-300 rounded-md text-slate-700"
+              className="px-3 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm border border-slate-300 rounded-md text-slate-700"
             >
               Cancel
             </button>
@@ -992,7 +1093,37 @@ export function AdminDepartmentsView() {
       </form>
 
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="md:hidden divide-y divide-slate-200">
+          {departments.map((d) => (
+            <div key={d.id} className="p-4 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="font-mono text-xs font-semibold text-slate-900">{d.code}</div>
+                <div className="text-sm font-semibold text-slate-900 mt-0.5 flex items-center gap-1.5">
+                  <Building2 className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{d.name}</span>
+                </div>
+                <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                  {d.location || 'No location'} · {d.staff_count || 0} staff
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingId(d.id);
+                  setName(d.name);
+                  setCode(d.code);
+                  setHod(d.head_of_department);
+                  setLocation(d.location);
+                }}
+                className="px-3 py-2 min-h-[40px] text-xs font-medium text-slate-700 border border-slate-300 rounded-md hover:bg-slate-100 shrink-0"
+              >
+                Edit
+              </button>
+            </div>
+          ))}
+        </div>
+
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">
             <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
               <tr>
@@ -1093,7 +1224,7 @@ export function AdminCategoriesView() {
 
       {error && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{error}</div>}
 
-      <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-lg p-5 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
+      <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
         <div className="sm:col-span-2">
           <label className="block text-xs font-medium text-slate-700 mb-1">Category Name</label>
           <input
@@ -1102,7 +1233,7 @@ export function AdminCategoriesView() {
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="e.g., Barcode Scanners"
-            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
           />
         </div>
         <div>
@@ -1113,7 +1244,7 @@ export function AdminCategoriesView() {
             value={prefix}
             onChange={(e) => setPrefix(e.target.value)}
             placeholder="e.g., SCAN"
-            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono uppercase"
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono uppercase min-h-[44px] sm:min-h-0"
           />
         </div>
         <div>
@@ -1123,13 +1254,13 @@ export function AdminCategoriesView() {
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Brief description"
-            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
           />
         </div>
         <div className="flex gap-2">
           <button
             type="submit"
-            className="flex-1 px-4 py-2 text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md whitespace-nowrap"
+            className="flex-1 px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md whitespace-nowrap"
           >
             {editingId ? 'Update' : 'Add Category'}
           </button>
@@ -1142,7 +1273,7 @@ export function AdminCategoriesView() {
                 setPrefix('');
                 setDescription('');
               }}
-              className="px-3 py-2 text-sm border border-slate-300 rounded-md text-slate-700"
+              className="px-3 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm border border-slate-300 rounded-md text-slate-700"
             >
               Cancel
             </button>
@@ -1151,7 +1282,37 @@ export function AdminCategoriesView() {
       </form>
 
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="md:hidden divide-y divide-slate-200">
+          {categories.map((c) => (
+            <div key={c.id} className="p-4 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="font-mono text-xs font-semibold text-slate-900">{c.code_prefix}</div>
+                <div className="text-sm font-semibold text-slate-900 mt-0.5 flex items-center gap-1.5">
+                  <Layers className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{c.name}</span>
+                </div>
+                {c.description && <div className="text-xs text-slate-500 mt-0.5">{c.description}</div>}
+                <div className="text-xs text-slate-600 font-mono tabular-nums mt-1">
+                  {c.model_count || 0} models · {c.unit_count || 0} units
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingId(c.id);
+                  setName(c.name);
+                  setPrefix(c.code_prefix);
+                  setDescription(c.description);
+                }}
+                className="px-3 py-2 min-h-[40px] text-xs font-medium text-slate-700 border border-slate-300 rounded-md hover:bg-slate-100 shrink-0"
+              >
+                Edit
+              </button>
+            </div>
+          ))}
+        </div>
+
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">
             <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
               <tr>
@@ -1335,14 +1496,14 @@ export function AdminInventoryView() {
             Register equipment catalog types and individually tracked physical asset units (e.g., LAP-001, PROJ-001).
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
             onClick={() => {
               setShowModelForm((v) => !v);
               setShowUnitForm(false);
             }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
             <span>New Catalog Item</span>
@@ -1354,7 +1515,7 @@ export function AdminInventoryView() {
               setShowModelForm(false);
               if (unitForm.equipment_id) void suggestNextCode(unitForm.equipment_id);
             }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md whitespace-nowrap"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md whitespace-nowrap"
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
             <span>Register Physical Unit(s)</span>
@@ -1366,7 +1527,7 @@ export function AdminInventoryView() {
       {success && <div className="rounded-md bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800">{success}</div>}
 
       {showModelForm && (
-        <form onSubmit={handleAddModel} className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+        <form onSubmit={handleAddModel} className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4">
           <h3 className="text-base font-semibold text-slate-900 border-b border-slate-200 pb-3">
             Register Equipment Catalog Model
           </h3>
@@ -1377,7 +1538,7 @@ export function AdminInventoryView() {
                 required
                 value={modelForm.category_id}
                 onChange={(e) => setModelForm({ ...modelForm, category_id: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white min-h-[44px] sm:min-h-0"
               >
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -1394,7 +1555,7 @@ export function AdminInventoryView() {
                 placeholder="e.g., Dell Latitude 5440 Laptop"
                 value={modelForm.name}
                 onChange={(e) => setModelForm({ ...modelForm, name: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
               />
             </div>
             <div>
@@ -1404,7 +1565,7 @@ export function AdminInventoryView() {
                 placeholder="e.g., Dell, Epson, Anker"
                 value={modelForm.brand}
                 onChange={(e) => setModelForm({ ...modelForm, brand: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
               />
             </div>
             <div>
@@ -1414,7 +1575,7 @@ export function AdminInventoryView() {
                 placeholder="e.g., Latitude 5440"
                 value={modelForm.model}
                 onChange={(e) => setModelForm({ ...modelForm, model: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
               />
             </div>
           </div>
@@ -1424,14 +1585,21 @@ export function AdminInventoryView() {
               type="text"
               value={modelForm.description}
               onChange={(e) => setModelForm({ ...modelForm, description: e.target.value })}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
             />
           </div>
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setShowModelForm(false)} className="px-4 py-2 text-sm border border-slate-300 rounded-md">
+          <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowModelForm(false)}
+              className="w-full sm:w-auto px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm border border-slate-300 rounded-md"
+            >
               Cancel
             </button>
-            <button type="submit" className="px-4 py-2 text-sm font-semibold text-white bg-[#0B1F3A] rounded-md">
+            <button
+              type="submit"
+              className="w-full sm:w-auto px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm font-semibold text-white bg-[#0B1F3A] rounded-md"
+            >
               Save Catalog Item
             </button>
           </div>
@@ -1439,7 +1607,7 @@ export function AdminInventoryView() {
       )}
 
       {showUnitForm && (
-        <form onSubmit={handleAddUnits} className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
+        <form onSubmit={handleAddUnits} className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-4">
           <h3 className="text-base font-semibold text-slate-900 border-b border-slate-200 pb-3">
             Add Physical Equipment Unit(s) with Unique Asset Codes
           </h3>
@@ -1459,7 +1627,7 @@ export function AdminInventoryView() {
                       setUnitForm({ ...unitForm, equipment_id: e.target.value });
                       void suggestNextCode(e.target.value);
                     }}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white min-h-[44px] sm:min-h-0"
                   >
                     {models.map((m) => (
                       <option key={m.id} value={m.id}>
@@ -1477,7 +1645,7 @@ export function AdminInventoryView() {
                     max={50}
                     value={unitForm.quantity}
                     onChange={(e) => setUnitForm({ ...unitForm, quantity: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono min-h-[44px] sm:min-h-0"
                   />
                 </div>
                 <div>
@@ -1490,7 +1658,7 @@ export function AdminInventoryView() {
                     value={Number(unitForm.quantity) > 1 ? 'Auto-generated sequential codes' : unitForm.asset_code}
                     onChange={(e) => setUnitForm({ ...unitForm, asset_code: e.target.value })}
                     placeholder="e.g., LAP-001"
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono uppercase disabled:bg-slate-100"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono uppercase disabled:bg-slate-100 min-h-[44px] sm:min-h-0"
                   />
                 </div>
                 <div>
@@ -1500,7 +1668,7 @@ export function AdminInventoryView() {
                     disabled={Number(unitForm.quantity) > 1}
                     value={unitForm.serial_number}
                     onChange={(e) => setUnitForm({ ...unitForm, serial_number: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono disabled:bg-slate-100"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono disabled:bg-slate-100 min-h-[44px] sm:min-h-0"
                   />
                 </div>
                 <div>
@@ -1508,7 +1676,7 @@ export function AdminInventoryView() {
                   <select
                     value={unitForm.physical_condition}
                     onChange={(e) => setUnitForm({ ...unitForm, physical_condition: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white min-h-[44px] sm:min-h-0"
                   >
                     <option value="EXCELLENT">Excellent</option>
                     <option value="GOOD">Good</option>
@@ -1522,15 +1690,22 @@ export function AdminInventoryView() {
                     type="text"
                     value={unitForm.current_location}
                     onChange={(e) => setUnitForm({ ...unitForm, current_location: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
                   />
                 </div>
               </div>
-              <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setShowUnitForm(false)} className="px-4 py-2 text-sm border border-slate-300 rounded-md">
+              <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowUnitForm(false)}
+                  className="w-full sm:w-auto px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm border border-slate-300 rounded-md"
+                >
                   Cancel
                 </button>
-                <button type="submit" className="px-4 py-2 text-sm font-semibold text-white bg-[#0B1F3A] rounded-md">
+                <button
+                  type="submit"
+                  className="w-full sm:w-auto px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm font-semibold text-white bg-[#0B1F3A] rounded-md"
+                >
                   Register Unit(s)
                 </button>
               </div>
@@ -1540,12 +1715,12 @@ export function AdminInventoryView() {
       )}
 
       {/* Filter & View Switcher */}
-      <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md border border-slate-200">
+      <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div className="grid grid-cols-2 sm:flex items-center gap-1 p-1 bg-slate-100 rounded-md border border-slate-200">
           <button
             type="button"
             onClick={() => setTab('units')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded whitespace-nowrap ${
+            className={`px-3 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 text-xs font-semibold rounded whitespace-nowrap ${
               tab === 'units' ? 'bg-white text-[#0B1F3A] shadow-sm' : 'text-slate-600'
             }`}
           >
@@ -1554,7 +1729,7 @@ export function AdminInventoryView() {
           <button
             type="button"
             onClick={() => setTab('models')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded whitespace-nowrap ${
+            className={`px-3 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 text-xs font-semibold rounded whitespace-nowrap ${
               tab === 'models' ? 'bg-white text-[#0B1F3A] shadow-sm' : 'text-slate-600'
             }`}
           >
@@ -1562,22 +1737,22 @@ export function AdminInventoryView() {
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 flex-1 justify-end">
-          <div className="relative min-w-[240px]">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 flex-1 lg:justify-end">
+          <div className="relative w-full sm:w-auto sm:min-w-[240px]">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search asset code, name, holder..."
-              className="w-full pl-9 pr-3 py-1.5 text-sm border border-slate-300 rounded-md"
+              className="w-full pl-9 pr-3 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 text-sm border border-slate-300 rounded-md"
             />
           </div>
           {tab === 'units' && (
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-3 py-1.5 text-sm border border-slate-300 rounded-md bg-white"
+              className="w-full sm:w-auto px-3 py-2 sm:py-1.5 min-h-[44px] sm:min-h-0 text-sm border border-slate-300 rounded-md bg-white"
             >
               <option value="">All Statuses</option>
               <option value="AVAILABLE">Available</option>
@@ -1599,65 +1774,142 @@ export function AdminInventoryView() {
               No physical equipment units match your filter. Click &ldquo;Register Physical Unit(s)&rdquo; to add assets.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-sm">
-                <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
-                  <tr>
-                    <th className="py-3 px-4 font-medium">Asset Code</th>
-                    <th className="py-3 px-4 font-medium">Equipment</th>
-                    <th className="py-3 px-4 font-medium">Category</th>
-                    <th className="py-3 px-4 font-medium">Serial #</th>
-                    <th className="py-3 px-4 font-medium">Condition</th>
-                    <th className="py-3 px-4 font-medium">Custody / Location</th>
-                    <th className="py-3 px-4 font-medium">Status</th>
-                    <th className="py-3 px-4 font-medium text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {filteredUnits.map((u) => (
-                    <tr key={u.id} className="hover:bg-slate-50">
-                      <td className="py-3 px-4 font-mono font-semibold text-slate-900">{u.asset_code}</td>
-                      <td className="py-3 px-4">
-                        <div className="font-medium text-slate-900">{u.equipment_name}</div>
-                        <div className="text-xs text-slate-500">{[u.brand, u.model].filter(Boolean).join(' ')}</div>
-                      </td>
-                      <td className="py-3 px-4 text-slate-700">{u.category_name}</td>
-                      <td className="py-3 px-4 font-mono text-xs text-slate-600">{u.serial_number || '—'}</td>
-                      <td className="py-3 px-4">
-                        <StatusTag status={u.physical_condition} />
-                      </td>
-                      <td className="py-3 px-4 text-xs text-slate-700">
+            <>
+              <div className="md:hidden divide-y divide-slate-200">
+                {filteredUnits.map((u) => (
+                  <div key={u.id} className="p-4 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-mono text-xs font-semibold text-slate-900">{u.asset_code}</div>
+                        <div className="text-sm font-semibold text-slate-900 mt-0.5">{u.equipment_name}</div>
+                        <div className="text-xs text-slate-500">
+                          {u.category_name}
+                          {[u.brand, u.model].filter(Boolean).length > 0 ? ` · ${[u.brand, u.model].filter(Boolean).join(' ')}` : ''}
+                        </div>
+                      </div>
+                      <StatusTag status={u.status} />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                      <span>SN: <span className="font-mono">{u.serial_number || '—'}</span></span>
+                      <StatusTag status={u.physical_condition} />
+                    </div>
+                    <div className="flex items-center justify-between gap-3 pt-1">
+                      <div className="text-xs text-slate-600 min-w-0">
                         {u.current_holder_name ? (
-                          <div>
-                            <div className="font-medium text-slate-900">{u.current_holder_name}</div>
-                            <div className="text-slate-500">{u.current_holder_department}</div>
-                          </div>
+                          <span className="font-medium text-slate-800">
+                            {u.current_holder_name} ({u.current_holder_department})
+                          </span>
                         ) : (
-                          u.current_location
+                          <span>Location: {u.current_location}</span>
                         )}
-                      </td>
-                      <td className="py-3 px-4">
-                        <StatusTag status={u.status} />
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setEditingUnit(u)}
-                          className="px-2.5 py-1 text-xs font-medium text-slate-700 border border-slate-300 rounded hover:bg-slate-100"
-                        >
-                          Edit
-                        </button>
-                      </td>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setEditingUnit(u)}
+                        className="px-3 py-2 min-h-[40px] text-xs font-medium text-slate-700 border border-slate-300 rounded-md hover:bg-slate-100 shrink-0"
+                      >
+                        Edit
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left border-collapse text-sm">
+                  <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
+                    <tr>
+                      <th className="py-3 px-4 font-medium">Asset Code</th>
+                      <th className="py-3 px-4 font-medium">Equipment</th>
+                      <th className="py-3 px-4 font-medium">Category</th>
+                      <th className="py-3 px-4 font-medium">Serial #</th>
+                      <th className="py-3 px-4 font-medium">Condition</th>
+                      <th className="py-3 px-4 font-medium">Custody / Location</th>
+                      <th className="py-3 px-4 font-medium">Status</th>
+                      <th className="py-3 px-4 font-medium text-right">Action</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {filteredUnits.map((u) => (
+                      <tr key={u.id} className="hover:bg-slate-50">
+                        <td className="py-3 px-4 font-mono font-semibold text-slate-900">{u.asset_code}</td>
+                        <td className="py-3 px-4">
+                          <div className="font-medium text-slate-900">{u.equipment_name}</div>
+                          <div className="text-xs text-slate-500">{[u.brand, u.model].filter(Boolean).join(' ')}</div>
+                        </td>
+                        <td className="py-3 px-4 text-slate-700">{u.category_name}</td>
+                        <td className="py-3 px-4 font-mono text-xs text-slate-600">{u.serial_number || '—'}</td>
+                        <td className="py-3 px-4">
+                          <StatusTag status={u.physical_condition} />
+                        </td>
+                        <td className="py-3 px-4 text-xs text-slate-700">
+                          {u.current_holder_name ? (
+                            <div>
+                              <div className="font-medium text-slate-900">{u.current_holder_name}</div>
+                              <div className="text-slate-500">{u.current_holder_department}</div>
+                            </div>
+                          ) : (
+                            u.current_location
+                          )}
+                        </td>
+                        <td className="py-3 px-4">
+                          <StatusTag status={u.status} />
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <button
+                            type="button"
+                            onClick={() => setEditingUnit(u)}
+                            className="px-2.5 py-1 text-xs font-medium text-slate-700 border border-slate-300 rounded hover:bg-slate-100"
+                          >
+                            Edit
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
       ) : (
         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="overflow-x-auto">
+          <div className="md:hidden divide-y divide-slate-200">
+            {filteredModels.map((m) => (
+              <div key={m.id} className="p-4 space-y-2.5">
+                <div>
+                  <div className="text-sm font-semibold text-slate-900">{m.name}</div>
+                  <div className="text-xs text-slate-500">
+                    {m.category_name} · {[m.brand, m.model].filter(Boolean).join(' · ') || '—'}
+                  </div>
+                </div>
+                <div className="grid grid-cols-5 gap-1.5 text-center bg-slate-50 rounded-md p-2 text-[11px] font-mono tabular-nums">
+                  <div>
+                    <div className="text-slate-400">Total</div>
+                    <div className="font-bold text-slate-900">{m.total_units || 0}</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400">Avail</div>
+                    <div className="font-bold text-emerald-700">{m.available_units || 0}</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400">Resv</div>
+                    <div className="font-bold text-amber-700">{m.reserved_units || 0}</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400">Borr</div>
+                    <div className="font-bold text-slate-900">{m.borrowed_units || 0}</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400">Issue</div>
+                    <div className="font-bold text-red-700">{(m.maintenance_units || 0) + (m.damaged_units || 0)}</div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
                 <tr>
@@ -1696,8 +1948,8 @@ export function AdminInventoryView() {
       )}
 
       {editingUnit && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true">
-          <form onSubmit={handleUpdateUnit} className="w-full max-w-lg bg-white border border-slate-200 rounded-lg shadow-lg p-6 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 p-0 sm:p-4" role="dialog" aria-modal="true">
+          <form onSubmit={handleUpdateUnit} className="w-full max-w-lg bg-white border border-slate-200 rounded-t-2xl sm:rounded-lg shadow-lg p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto pb-safe">
             <h3 className="text-base font-semibold text-slate-900 border-b border-slate-200 pb-3">
               Edit Physical Unit: {editingUnit.asset_code}
             </h3>
@@ -1709,7 +1961,7 @@ export function AdminInventoryView() {
                   required
                   value={editingUnit.asset_code}
                   onChange={(e) => setEditingUnit({ ...editingUnit, asset_code: e.target.value })}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono uppercase"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono uppercase min-h-[44px] sm:min-h-0"
                 />
               </div>
               <div>
@@ -1718,7 +1970,7 @@ export function AdminInventoryView() {
                   type="text"
                   value={editingUnit.serial_number}
                   onChange={(e) => setEditingUnit({ ...editingUnit, serial_number: e.target.value })}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono min-h-[44px] sm:min-h-0"
                 />
               </div>
               <div>
@@ -1731,7 +1983,7 @@ export function AdminInventoryView() {
                       physical_condition: e.target.value as EquipmentUnit['physical_condition'],
                     })
                   }
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white min-h-[44px] sm:min-h-0"
                 >
                   <option value="EXCELLENT">Excellent</option>
                   <option value="GOOD">Good</option>
@@ -1747,7 +1999,7 @@ export function AdminInventoryView() {
                   onChange={(e) =>
                     setEditingUnit({ ...editingUnit, status: e.target.value as EquipmentUnit['status'] })
                   }
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white disabled:bg-slate-100"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white disabled:bg-slate-100 min-h-[44px] sm:min-h-0"
                 >
                   <option value="AVAILABLE">Available</option>
                   <option value="UNDER_MAINTENANCE">Under Maintenance</option>
@@ -1765,15 +2017,22 @@ export function AdminInventoryView() {
                   type="text"
                   value={editingUnit.current_location}
                   onChange={(e) => setEditingUnit({ ...editingUnit, current_location: e.target.value })}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
                 />
               </div>
             </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setEditingUnit(null)} className="px-4 py-2 text-sm border border-slate-300 rounded-md">
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingUnit(null)}
+                className="w-full sm:w-auto px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm border border-slate-300 rounded-md"
+              >
                 Cancel
               </button>
-              <button type="submit" className="px-4 py-2 text-sm font-semibold text-white bg-[#0B1F3A] rounded-md">
+              <button
+                type="submit"
+                className="w-full sm:w-auto px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm font-semibold text-white bg-[#0B1F3A] rounded-md"
+              >
                 Save Changes
               </button>
             </div>

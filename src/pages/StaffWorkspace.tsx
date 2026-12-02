@@ -107,7 +107,7 @@ function StaffDashboardHome({ onNavigate }: { onNavigate: (sec: StaffSection) =>
         <button
           type="button"
           onClick={() => onNavigate('request')}
-          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md transition-colors whitespace-nowrap"
+          className="w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md transition-colors whitespace-nowrap"
         >
           <span>Request Equipment</span>
           <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -115,7 +115,7 @@ function StaffDashboardHome({ onNavigate }: { onNavigate: (sec: StaffSection) =>
       </div>
 
       {/* KPI Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="bg-white border border-slate-200 rounded-lg p-5">
           <div className="text-xs font-medium text-slate-500">My Pending Requisitions</div>
           <div className="mt-2 text-2xl font-bold text-amber-700 font-mono tabular-nums">{data.stats.pendingRequisitions}</div>
@@ -303,7 +303,50 @@ function StaffAvailableEquipment({ onRequestEquipment }: { onRequestEquipment: (
         </div>
       ) : (
         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="overflow-x-auto">
+          {/* Mobile Touch Cards */}
+          <div className="md:hidden divide-y divide-slate-200">
+            {equipment.map((eq) => {
+              const avail = Number(eq.available_units || 0);
+              const busy = Number(eq.reserved_units || 0) + Number(eq.borrowed_units || 0);
+              return (
+                <div key={eq.id} className="p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-slate-900 text-sm">{eq.name}</div>
+                      <div className="text-xs text-slate-500 mt-0.5">
+                        {eq.category_name} · {[eq.brand, eq.model].filter(Boolean).join(' ') || 'Standard spec'}
+                      </div>
+                    </div>
+                    {avail > 0 ? (
+                      <StatusTag status="AVAILABLE" customLabel={`${avail} Avail`} />
+                    ) : (
+                      <StatusTag status="DAMAGED" customLabel="Unavailable" />
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 tabular-nums font-mono">
+                    <span>Total: {eq.total_units || 0}</span>
+                    <span className="text-emerald-700 font-semibold">Available: {avail}</span>
+                    <span>In Use: {busy}</span>
+                  </div>
+                  {avail === 0 && eq.earliest_expected_return && (
+                    <div className="text-xs text-slate-500 tabular-nums">
+                      Next expected return: {formatDateOnly(eq.earliest_expected_return)}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onRequestEquipment(eq.id)}
+                    className="w-full min-h-[44px] px-4 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md transition-colors"
+                  >
+                    Request Equipment
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop Table */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
                 <tr>
@@ -478,9 +521,9 @@ function StaffRequestForm({
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
+      <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6 space-y-5">
         {/* Auto-populated Staff Info */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-slate-50 border border-slate-200 rounded-md p-4 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 bg-slate-50 border border-slate-200 rounded-md p-3.5 sm:p-4 text-xs">
           <div>
             <span className="text-slate-500 block">Requesting Staff</span>
             <span className="font-semibold text-slate-900">{user.full_name}</span>
@@ -504,7 +547,7 @@ function StaffRequestForm({
                 setCategoryId(e.target.value);
                 setEquipmentId('');
               }}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]"
+              className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]"
             >
               <option value="">All Categories</option>
               {categories.map((c) => (
@@ -523,7 +566,7 @@ function StaffRequestForm({
                 setEquipmentId(e.target.value);
                 setUnavailableNotice(null);
               }}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]"
+              className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]"
             >
               <option value="">Select equipment...</option>
               {filteredEquipment.map((eq) => (
@@ -557,7 +600,7 @@ function StaffRequestForm({
               max={50}
               value={quantity}
               onChange={(e) => setQuantity(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]"
+              className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm border border-slate-300 rounded-md font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]"
             />
           </div>
           <div>
@@ -567,7 +610,7 @@ function StaffRequestForm({
               required
               value={requiredDate}
               onChange={(e) => setRequiredDate(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]"
+              className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm border border-slate-300 rounded-md tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]"
             />
           </div>
           <div>
@@ -578,7 +621,7 @@ function StaffRequestForm({
               min={requiredDate}
               value={expectedReturnDate}
               onChange={(e) => setExpectedReturnDate(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]"
+              className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm border border-slate-300 rounded-md tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]"
             />
           </div>
         </div>
@@ -602,7 +645,7 @@ function StaffRequestForm({
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="e.g., Need HDMI adapter or extension cable included if possible"
-            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]"
+            className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]"
           />
         </div>
 
@@ -610,7 +653,7 @@ function StaffRequestForm({
           <button
             type="submit"
             disabled={submitting}
-            className="px-5 py-2.5 bg-[#0B1F3A] hover:bg-[#14325B] text-white text-sm font-semibold rounded-md transition-colors disabled:opacity-50"
+            className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-5 py-2.5 bg-[#0B1F3A] hover:bg-[#14325B] text-white text-sm font-semibold rounded-md transition-colors disabled:opacity-50"
           >
             {submitting ? 'Submitting Requisition...' : 'Submit Requisition'}
           </button>
@@ -647,56 +690,95 @@ function StaffRequisitions() {
             <p className="text-xs text-slate-500 mt-1">Submitted equipment requests will appear here.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
-                <tr>
-                  <th className="py-3 px-4 font-medium">Requisition #</th>
-                  <th className="py-3 px-4 font-medium">Equipment Requested</th>
-                  <th className="py-3 px-4 font-medium">Purpose</th>
-                  <th className="py-3 px-4 font-medium">Dates</th>
-                  <th className="py-3 px-4 font-medium">Status</th>
-                  <th className="py-3 px-4 font-medium">Review Notes</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {requisitions.map((r) => {
-                  const items = (r.items as Array<Record<string, unknown>>) || [];
-                  return (
-                    <tr key={String(r.id)} className="hover:bg-slate-50">
-                      <td className="py-3 px-4 font-mono text-xs font-semibold text-slate-900 whitespace-nowrap">
-                        {String(r.requisition_number)}
-                      </td>
-                      <td className="py-3 px-4">
-                        {items.map((it) => (
-                          <div key={String(it.id)} className="text-slate-900 font-medium">
-                            {String(it.quantity_requested)}x {String(it.equipment_name)}
-                          </div>
-                        ))}
-                      </td>
-                      <td className="py-3 px-4 text-slate-600 max-w-xs">{String(r.purpose)}</td>
-                      <td className="py-3 px-4 text-xs text-slate-600 tabular-nums whitespace-nowrap">
-                        <div>Need: {formatDateOnly(String(r.required_date))}</div>
-                        <div>Return: {formatDateOnly(String(r.expected_return_date))}</div>
-                      </td>
-                      <td className="py-3 px-4">
-                        <StatusTag status={String(r.status)} />
-                      </td>
-                      <td className="py-3 px-4 text-xs text-slate-600">
-                        {r.rejection_reason ? (
-                          <span className="text-red-700">{String(r.rejection_reason)}</span>
-                        ) : r.reviewed_by_name ? (
-                          <span>Reviewed by {String(r.reviewed_by_name)}</span>
-                        ) : (
-                          'Awaiting IT review'
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <>
+            {/* Mobile Cards */}
+            <div className="md:hidden divide-y divide-slate-200">
+              {requisitions.map((r) => {
+                const items = (r.items as Array<Record<string, unknown>>) || [];
+                return (
+                  <div key={String(r.id)} className="p-4 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="font-mono text-xs font-semibold text-slate-900">{String(r.requisition_number)}</span>
+                      <StatusTag status={String(r.status)} />
+                    </div>
+                    <div className="space-y-0.5">
+                      {items.map((it) => (
+                        <div key={String(it.id)} className="text-sm font-semibold text-slate-900">
+                          {String(it.quantity_requested)}x {String(it.equipment_name)}
+                        </div>
+                      ))}
+                    </div>
+                    <p className="text-xs text-slate-600">{String(r.purpose)}</p>
+                    <div className="text-xs text-slate-500 tabular-nums flex flex-wrap gap-x-3 gap-y-1">
+                      <span>Need: {formatDateOnly(String(r.required_date))}</span>
+                      <span>Return: {formatDateOnly(String(r.expected_return_date))}</span>
+                    </div>
+                    <div className="text-xs text-slate-600 pt-1">
+                      {r.rejection_reason ? (
+                        <span className="text-red-700 font-medium">Reason: {String(r.rejection_reason)}</span>
+                      ) : r.reviewed_by_name ? (
+                        <span>Reviewed by {String(r.reviewed_by_name)}</span>
+                      ) : (
+                        <span className="text-slate-400">Awaiting IT review</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th className="py-3 px-4 font-medium">Requisition #</th>
+                    <th className="py-3 px-4 font-medium">Equipment Requested</th>
+                    <th className="py-3 px-4 font-medium">Purpose</th>
+                    <th className="py-3 px-4 font-medium">Dates</th>
+                    <th className="py-3 px-4 font-medium">Status</th>
+                    <th className="py-3 px-4 font-medium">Review Notes</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {requisitions.map((r) => {
+                    const items = (r.items as Array<Record<string, unknown>>) || [];
+                    return (
+                      <tr key={String(r.id)} className="hover:bg-slate-50">
+                        <td className="py-3 px-4 font-mono text-xs font-semibold text-slate-900 whitespace-nowrap">
+                          {String(r.requisition_number)}
+                        </td>
+                        <td className="py-3 px-4">
+                          {items.map((it) => (
+                            <div key={String(it.id)} className="text-slate-900 font-medium">
+                              {String(it.quantity_requested)}x {String(it.equipment_name)}
+                            </div>
+                          ))}
+                        </td>
+                        <td className="py-3 px-4 text-slate-600 max-w-xs">{String(r.purpose)}</td>
+                        <td className="py-3 px-4 text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                          <div>Need: {formatDateOnly(String(r.required_date))}</div>
+                          <div>Return: {formatDateOnly(String(r.expected_return_date))}</div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <StatusTag status={String(r.status)} />
+                        </td>
+                        <td className="py-3 px-4 text-xs text-slate-600">
+                          {r.rejection_reason ? (
+                            <span className="text-red-700">{String(r.rejection_reason)}</span>
+                          ) : r.reviewed_by_name ? (
+                            <span>Reviewed by {String(r.reviewed_by_name)}</span>
+                          ) : (
+                            'Awaiting IT review'
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </div>
@@ -732,35 +814,58 @@ function StaffReservations() {
             <p className="text-xs text-slate-500 mt-1">Once IT approves a requisition, allocated unit codes appear here.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
-                <tr>
-                  <th className="py-3 px-4 font-medium">Asset Code</th>
-                  <th className="py-3 px-4 font-medium">Equipment</th>
-                  <th className="py-3 px-4 font-medium">Requisition #</th>
-                  <th className="py-3 px-4 font-medium">Collection Deadline</th>
-                  <th className="py-3 px-4 font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {reservations.map((resv) => (
-                  <tr key={String(resv.id)} className="hover:bg-slate-50">
-                    <td className="py-3 px-4 font-mono font-semibold text-slate-900">{String(resv.asset_code)}</td>
-                    <td className="py-3 px-4">
-                      <div className="font-medium text-slate-900">{String(resv.equipment_name)}</div>
+          <>
+            {/* Mobile Cards */}
+            <div className="md:hidden divide-y divide-slate-200">
+              {reservations.map((resv) => (
+                <div key={String(resv.id)} className="p-4 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="font-mono text-xs font-bold text-slate-900">{String(resv.asset_code)}</span>
+                      <div className="font-semibold text-sm text-slate-900 mt-0.5">{String(resv.equipment_name)}</div>
                       <div className="text-xs text-slate-500">{String(resv.category_name)}</div>
-                    </td>
-                    <td className="py-3 px-4 font-mono text-xs text-slate-700">{String(resv.requisition_number)}</td>
-                    <td className="py-3 px-4 text-xs text-slate-600 tabular-nums">{formatDateTime(String(resv.expires_at))}</td>
-                    <td className="py-3 px-4">
-                      <StatusTag status={String(resv.status)} />
-                    </td>
+                    </div>
+                    <StatusTag status={String(resv.status)} />
+                  </div>
+                  <div className="text-xs text-slate-600 tabular-nums space-y-0.5">
+                    <div>Requisition: <span className="font-mono">{String(resv.requisition_number)}</span></div>
+                    <div>Collect before: {formatDateTime(String(resv.expires_at))}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th className="py-3 px-4 font-medium">Asset Code</th>
+                    <th className="py-3 px-4 font-medium">Equipment</th>
+                    <th className="py-3 px-4 font-medium">Requisition #</th>
+                    <th className="py-3 px-4 font-medium">Collection Deadline</th>
+                    <th className="py-3 px-4 font-medium">Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {reservations.map((resv) => (
+                    <tr key={String(resv.id)} className="hover:bg-slate-50">
+                      <td className="py-3 px-4 font-mono font-semibold text-slate-900">{String(resv.asset_code)}</td>
+                      <td className="py-3 px-4">
+                        <div className="font-medium text-slate-900">{String(resv.equipment_name)}</div>
+                        <div className="text-xs text-slate-500">{String(resv.category_name)}</div>
+                      </td>
+                      <td className="py-3 px-4 font-mono text-xs text-slate-700">{String(resv.requisition_number)}</td>
+                      <td className="py-3 px-4 text-xs text-slate-600 tabular-nums">{formatDateTime(String(resv.expires_at))}</td>
+                      <td className="py-3 px-4">
+                        <StatusTag status={String(resv.status)} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </div>
@@ -792,48 +897,82 @@ function StaffBorrowedItems() {
         ) : borrowed.length === 0 ? (
           <div className="p-10 text-center text-sm text-slate-500">You have no outstanding borrowed equipment.</div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
-                <tr>
-                  <th className="py-3 px-4 font-medium">Issuance #</th>
-                  <th className="py-3 px-4 font-medium">Asset Code</th>
-                  <th className="py-3 px-4 font-medium">Equipment</th>
-                  <th className="py-3 px-4 font-medium">Issued Date</th>
-                  <th className="py-3 px-4 font-medium">Expected Return</th>
-                  <th className="py-3 px-4 font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {borrowed.map((b) => {
-                  const daysOverdue = Number(b.days_overdue || 0);
-                  return (
-                    <tr key={String(b.id)} className="hover:bg-slate-50">
-                      <td className="py-3 px-4 font-mono text-xs text-slate-700">{String(b.issuance_number)}</td>
-                      <td className="py-3 px-4 font-mono font-semibold text-slate-900">{String(b.asset_code)}</td>
-                      <td className="py-3 px-4">
-                        <div className="font-medium text-slate-900">{String(b.equipment_name)}</div>
-                        {Boolean(b.accessories_handed_over) && (
-                          <div className="text-xs text-slate-500">Accessories: {String(b.accessories_handed_over)}</div>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-xs text-slate-600 tabular-nums">{formatDateTime(String(b.issued_at))}</td>
-                      <td className="py-3 px-4 text-xs font-medium text-slate-900 tabular-nums">
-                        {formatDateOnly(String(b.expected_return_date))}
-                      </td>
-                      <td className="py-3 px-4">
-                        {daysOverdue > 0 ? (
-                          <StatusTag status="OVERDUE" customLabel={`${daysOverdue}d Overdue`} />
-                        ) : (
-                          <StatusTag status="BORROWED" />
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <>
+            {/* Mobile Cards */}
+            <div className="md:hidden divide-y divide-slate-200">
+              {borrowed.map((b) => {
+                const daysOverdue = Number(b.days_overdue || 0);
+                return (
+                  <div key={String(b.id)} className="p-4 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="font-mono text-xs font-bold text-slate-900">{String(b.asset_code)}</span>
+                        <span className="mx-1.5 text-slate-300">·</span>
+                        <span className="font-mono text-xs text-slate-500">{String(b.issuance_number)}</span>
+                        <div className="font-semibold text-sm text-slate-900 mt-0.5">{String(b.equipment_name)}</div>
+                      </div>
+                      {daysOverdue > 0 ? (
+                        <StatusTag status="OVERDUE" customLabel={`${daysOverdue}d Overdue`} />
+                      ) : (
+                        <StatusTag status="BORROWED" />
+                      )}
+                    </div>
+                    {Boolean(b.accessories_handed_over) && (
+                      <div className="text-xs text-slate-500">Accessories: {String(b.accessories_handed_over)}</div>
+                    )}
+                    <div className="text-xs text-slate-600 tabular-nums space-y-0.5">
+                      <div>Issued: {formatDateTime(String(b.issued_at))}</div>
+                      <div className="font-medium text-slate-900">Expected Return: {formatDateOnly(String(b.expected_return_date))}</div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th className="py-3 px-4 font-medium">Issuance #</th>
+                    <th className="py-3 px-4 font-medium">Asset Code</th>
+                    <th className="py-3 px-4 font-medium">Equipment</th>
+                    <th className="py-3 px-4 font-medium">Issued Date</th>
+                    <th className="py-3 px-4 font-medium">Expected Return</th>
+                    <th className="py-3 px-4 font-medium">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {borrowed.map((b) => {
+                    const daysOverdue = Number(b.days_overdue || 0);
+                    return (
+                      <tr key={String(b.id)} className="hover:bg-slate-50">
+                        <td className="py-3 px-4 font-mono text-xs text-slate-700">{String(b.issuance_number)}</td>
+                        <td className="py-3 px-4 font-mono font-semibold text-slate-900">{String(b.asset_code)}</td>
+                        <td className="py-3 px-4">
+                          <div className="font-medium text-slate-900">{String(b.equipment_name)}</div>
+                          {Boolean(b.accessories_handed_over) && (
+                            <div className="text-xs text-slate-500">Accessories: {String(b.accessories_handed_over)}</div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-xs text-slate-600 tabular-nums">{formatDateTime(String(b.issued_at))}</td>
+                        <td className="py-3 px-4 text-xs font-medium text-slate-900 tabular-nums">
+                          {formatDateOnly(String(b.expected_return_date))}
+                        </td>
+                        <td className="py-3 px-4">
+                          {daysOverdue > 0 ? (
+                            <StatusTag status="OVERDUE" customLabel={`${daysOverdue}d Overdue`} />
+                          ) : (
+                            <StatusTag status="BORROWED" />
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </div>
@@ -863,40 +1002,70 @@ function StaffBorrowingHistory() {
         ) : history.length === 0 ? (
           <div className="p-10 text-center text-sm text-slate-500">No historical borrowing records yet.</div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
-                <tr>
-                  <th className="py-3 px-4 font-medium">Issuance #</th>
-                  <th className="py-3 px-4 font-medium">Asset Code</th>
-                  <th className="py-3 px-4 font-medium">Equipment</th>
-                  <th className="py-3 px-4 font-medium">Issued</th>
-                  <th className="py-3 px-4 font-medium">Returned</th>
-                  <th className="py-3 px-4 font-medium">Condition</th>
-                  <th className="py-3 px-4 font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {history.map((h) => (
-                  <tr key={String(h.id)} className="hover:bg-slate-50">
-                    <td className="py-3 px-4 font-mono text-xs text-slate-700">{String(h.issuance_number)}</td>
-                    <td className="py-3 px-4 font-mono font-semibold text-slate-900">{String(h.asset_code)}</td>
-                    <td className="py-3 px-4 font-medium text-slate-900">{String(h.equipment_name)}</td>
-                    <td className="py-3 px-4 text-xs text-slate-600 tabular-nums">{formatDateOnly(String(h.issued_at))}</td>
-                    <td className="py-3 px-4 text-xs text-slate-600 tabular-nums">
-                      {h.returned_at ? formatDateOnly(String(h.returned_at)) : '—'}
-                    </td>
-                    <td className="py-3 px-4">
-                      {h.condition_on_return ? <StatusTag status={String(h.condition_on_return)} /> : '—'}
-                    </td>
-                    <td className="py-3 px-4">
-                      <StatusTag status={String(h.status)} />
-                    </td>
+          <>
+            {/* Mobile Cards */}
+            <div className="md:hidden divide-y divide-slate-200">
+              {history.map((h) => (
+                <div key={String(h.id)} className="p-4 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="font-mono text-xs font-bold text-slate-900">{String(h.asset_code)}</span>
+                      <span className="mx-1.5 text-slate-300">·</span>
+                      <span className="font-mono text-xs text-slate-500">{String(h.issuance_number)}</span>
+                      <div className="font-semibold text-sm text-slate-900 mt-0.5">{String(h.equipment_name)}</div>
+                    </div>
+                    <StatusTag status={String(h.status)} />
+                  </div>
+                  <div className="text-xs text-slate-600 tabular-nums flex flex-wrap gap-x-3 gap-y-1">
+                    <span>Issued: {formatDateOnly(String(h.issued_at))}</span>
+                    <span>Returned: {h.returned_at ? formatDateOnly(String(h.returned_at)) : '—'}</span>
+                  </div>
+                  {Boolean(h.condition_on_return) && (
+                    <div className="flex items-center gap-2 text-xs text-slate-600">
+                      <span>Condition:</span>
+                      <StatusTag status={String(h.condition_on_return)} />
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th className="py-3 px-4 font-medium">Issuance #</th>
+                    <th className="py-3 px-4 font-medium">Asset Code</th>
+                    <th className="py-3 px-4 font-medium">Equipment</th>
+                    <th className="py-3 px-4 font-medium">Issued</th>
+                    <th className="py-3 px-4 font-medium">Returned</th>
+                    <th className="py-3 px-4 font-medium">Condition</th>
+                    <th className="py-3 px-4 font-medium">Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {history.map((h) => (
+                    <tr key={String(h.id)} className="hover:bg-slate-50">
+                      <td className="py-3 px-4 font-mono text-xs text-slate-700">{String(h.issuance_number)}</td>
+                      <td className="py-3 px-4 font-mono font-semibold text-slate-900">{String(h.asset_code)}</td>
+                      <td className="py-3 px-4 font-medium text-slate-900">{String(h.equipment_name)}</td>
+                      <td className="py-3 px-4 text-xs text-slate-600 tabular-nums">{formatDateOnly(String(h.issued_at))}</td>
+                      <td className="py-3 px-4 text-xs text-slate-600 tabular-nums">
+                        {h.returned_at ? formatDateOnly(String(h.returned_at)) : '—'}
+                      </td>
+                      <td className="py-3 px-4">
+                        {h.condition_on_return ? <StatusTag status={String(h.condition_on_return)} /> : '—'}
+                      </td>
+                      <td className="py-3 px-4">
+                        <StatusTag status={String(h.status)} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </div>
