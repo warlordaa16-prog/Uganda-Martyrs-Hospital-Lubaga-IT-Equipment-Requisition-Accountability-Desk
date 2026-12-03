@@ -306,11 +306,12 @@ export function AuthView({
               <input
                 type="text"
                 required
+                spellCheck={false}
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 autoComplete="username"
                 placeholder={isAdminPortal ? 'Enter administrator email or username' : 'Enter your username or email'}
-                className="w-full h-11 px-3.5 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB] focus:border-[#2563EB]"
+                className="w-full h-11 px-3.5 text-sm text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB] focus:border-[#2563EB]"
               />
             </div>
 
@@ -324,7 +325,7 @@ export function AuthView({
                   onChange={(e) => setPassword(e.target.value)}
                   autoComplete="current-password"
                   placeholder="Enter your password"
-                  className="w-full h-11 pl-3.5 pr-10 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB] focus:border-[#2563EB]"
+                  className="w-full h-11 pl-3.5 pr-10 text-sm text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB] focus:border-[#2563EB]"
                 />
                 <button
                   type="button"
@@ -360,11 +361,12 @@ export function AuthView({
               </label>
               <input
                 type="text"
+                spellCheck={false}
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="Leave blank to choose a saved passkey"
                 autoComplete="username webauthn"
-                className="w-full h-11 px-3.5 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB] focus:border-[#2563EB]"
+                className="w-full h-11 px-3.5 text-sm text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB] focus:border-[#2563EB]"
               />
             </div>
 
@@ -485,7 +487,7 @@ export function AuthView({
 
           {/* Right Portal Card (Appears right below title on phone, and on right column on laptop) */}
           <div id="portal-card" className="lg:col-span-6">
-            <div className="w-full max-w-xl lg:ml-auto bg-white border border-white/20 rounded-xl shadow-[0_24px_64px_-16px_rgba(99,102,241,0.4)] overflow-hidden">
+            <div className="w-full max-w-xl lg:ml-auto bg-white text-slate-900 border border-white/20 rounded-xl shadow-[0_24px_64px_-16px_rgba(99,102,241,0.4)] overflow-hidden">
               {portal === 'STAFF' ? (
                 <div className="p-5 sm:p-8">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-4">
@@ -565,10 +567,11 @@ export function AuthView({
                             <input
                               type="text"
                               required
+                              spellCheck={false}
                               placeholder="e.g., LUB-MED-104"
                               value={registerForm.staff_number}
                               onChange={(e) => setRegisterForm({ ...registerForm, staff_number: e.target.value })}
-                              className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                              className="w-full h-10 px-3 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                             />
                           </div>
                           <div>
@@ -576,10 +579,11 @@ export function AuthView({
                             <input
                               type="text"
                               required
+                              spellCheck={false}
                               placeholder="Full legal name"
                               value={registerForm.full_name}
                               onChange={(e) => setRegisterForm({ ...registerForm, full_name: e.target.value })}
-                              className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                              className="w-full h-10 px-3 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                             />
                           </div>
                         </div>
@@ -589,10 +593,11 @@ export function AuthView({
                             <label className="block text-xs font-semibold text-slate-700 mb-1">Department</label>
                             <select
                               required
+                              spellCheck={false}
                               disabled={loadingStatus && !setupStatus}
                               value={registerForm.department_id}
                               onChange={(e) => setRegisterForm({ ...registerForm, department_id: e.target.value })}
-                              className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                              className="w-full h-10 px-3 text-sm text-slate-900 border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                             >
                               {!setupStatus && <option value="">Loading departments...</option>}
                               {setupStatus?.departments.map((dept) => (
@@ -607,10 +612,11 @@ export function AuthView({
                             <input
                               type="text"
                               required
+                              spellCheck={false}
                               placeholder="e.g., Nursing Officer"
                               value={registerForm.job_title}
                               onChange={(e) => setRegisterForm({ ...registerForm, job_title: e.target.value })}
-                              className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                              className="w-full h-10 px-3 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                             />
                           </div>
                         </div>
@@ -624,7 +630,7 @@ export function AuthView({
                               placeholder="name@lubagahospital.org"
                               value={registerForm.email}
                               onChange={(e) => setRegisterForm({ ...registerForm, email: e.target.value })}
-                              className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                              className="w-full h-10 px-3 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                             />
                           </div>
                           <div>
@@ -635,7 +641,7 @@ export function AuthView({
                               placeholder="+256 7XX XXX XXX"
                               value={registerForm.telephone}
                               onChange={(e) => setRegisterForm({ ...registerForm, telephone: e.target.value })}
-                              className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                              className="w-full h-10 px-3 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                             />
                           </div>
                         </div>
@@ -647,10 +653,11 @@ export function AuthView({
                           <input
                             type="text"
                             required
+                            spellCheck={false}
                             placeholder="Enter preferred username"
                             value={registerForm.username}
                             onChange={(e) => setRegisterForm({ ...registerForm, username: e.target.value })}
-                            className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                            className="w-full h-10 px-3 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                           />
                         </div>
 
@@ -664,7 +671,7 @@ export function AuthView({
                               placeholder="At least 6 characters"
                               value={registerForm.password}
                               onChange={(e) => setRegisterForm({ ...registerForm, password: e.target.value })}
-                              className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                              className="w-full h-10 px-3 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                             />
                           </div>
                           <div>
@@ -676,7 +683,7 @@ export function AuthView({
                               placeholder="Re-enter password"
                               value={registerForm.confirm_password}
                               onChange={(e) => setRegisterForm({ ...registerForm, confirm_password: e.target.value })}
-                              className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                              className="w-full h-10 px-3 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                             />
                           </div>
                         </div>
@@ -763,10 +770,11 @@ export function AuthView({
                               <input
                                 type="text"
                                 required
+                                spellCheck={false}
                                 placeholder="e.g., LUB-IT-001"
                                 value={adminForm.staff_number}
                                 onChange={(e) => setAdminForm({ ...adminForm, staff_number: e.target.value })}
-                                className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                                className="w-full h-10 px-3 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                               />
                             </div>
                             <div>
@@ -774,10 +782,11 @@ export function AuthView({
                               <input
                                 type="text"
                                 required
+                                spellCheck={false}
                                 placeholder="Administrator full name"
                                 value={adminForm.full_name}
                                 onChange={(e) => setAdminForm({ ...adminForm, full_name: e.target.value })}
-                                className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                                className="w-full h-10 px-3 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                               />
                             </div>
                           </div>
@@ -787,9 +796,10 @@ export function AuthView({
                               <label className="block text-xs font-semibold text-slate-700 mb-1">Department</label>
                               <select
                                 required
+                                spellCheck={false}
                                 value={adminForm.department_id}
                                 onChange={(e) => setAdminForm({ ...adminForm, department_id: e.target.value })}
-                                className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                                className="w-full h-10 px-3 text-sm text-slate-900 border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                               >
                                 {setupStatus?.departments.map((dept) => (
                                   <option key={dept.id} value={dept.id}>
@@ -803,9 +813,10 @@ export function AuthView({
                               <input
                                 type="text"
                                 required
+                                spellCheck={false}
                                 value={adminForm.job_title}
                                 onChange={(e) => setAdminForm({ ...adminForm, job_title: e.target.value })}
-                                className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                                className="w-full h-10 px-3 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                               />
                             </div>
                           </div>
@@ -819,7 +830,7 @@ export function AuthView({
                                 placeholder="admin@lubagahospital.org"
                                 value={adminForm.email}
                                 onChange={(e) => setAdminForm({ ...adminForm, email: e.target.value })}
-                                className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                                className="w-full h-10 px-3 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                               />
                             </div>
                             <div>
@@ -830,7 +841,7 @@ export function AuthView({
                                 placeholder="+256 7XX XXX XXX"
                                 value={adminForm.telephone}
                                 onChange={(e) => setAdminForm({ ...adminForm, telephone: e.target.value })}
-                                className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                                className="w-full h-10 px-3 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                               />
                             </div>
                           </div>
@@ -842,10 +853,11 @@ export function AuthView({
                             <input
                               type="text"
                               required
+                              spellCheck={false}
                               placeholder="Choose administrator username"
                               value={adminForm.username}
                               onChange={(e) => setAdminForm({ ...adminForm, username: e.target.value })}
-                              className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                              className="w-full h-10 px-3 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                             />
                           </div>
 
@@ -859,7 +871,7 @@ export function AuthView({
                                 placeholder="At least 6 characters"
                                 value={adminForm.password}
                                 onChange={(e) => setAdminForm({ ...adminForm, password: e.target.value })}
-                                className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                                className="w-full h-10 px-3 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                               />
                             </div>
                             <div>
@@ -871,7 +883,7 @@ export function AuthView({
                                 placeholder="Re-enter password"
                                 value={adminForm.confirm_password}
                                 onChange={(e) => setAdminForm({ ...adminForm, confirm_password: e.target.value })}
-                                className="w-full h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                                className="w-full h-10 px-3 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                               />
                             </div>
                           </div>
