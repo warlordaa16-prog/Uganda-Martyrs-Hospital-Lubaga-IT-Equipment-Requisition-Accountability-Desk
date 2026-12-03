@@ -2,15 +2,12 @@ import {
   ArrowLeft,
   ArrowUpRight,
   CheckCircle2,
-  ClipboardList,
   Copy,
   Eye,
   EyeOff,
   Fingerprint,
   KeyRound,
   Lock,
-  PackageCheck,
-  RotateCcw,
   ShieldCheck,
   UserPlus,
 } from 'lucide-react';
@@ -419,9 +416,6 @@ export function AuthView({
             <a href="#portal" className="hover:text-[#0B0B14] transition-colors whitespace-nowrap shrink-0">
               Staff Portal
             </a>
-            <a href="#lifecycle" className="hover:text-[#0B0B14] transition-colors whitespace-nowrap shrink-0">
-              How It Works
-            </a>
             <a href="#accountability" className="hover:text-[#0B0B14] transition-colors whitespace-nowrap shrink-0">
               Accountability
             </a>
@@ -458,9 +452,9 @@ export function AuthView({
           aria-hidden="true"
         />
 
-        <div className="relative z-10 max-w-[1280px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-x-12 lg:gap-y-6 items-start lg:items-center">
-          {/* Hero Branding (Top on both mobile and desktop left column) */}
-          <div className="lg:col-span-6 lg:col-start-1 lg:row-start-1">
+        <div className="relative z-10 max-w-[1280px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-12 items-center">
+          {/* Hero Branding (Top on mobile and left column on laptop) */}
+          <div className="lg:col-span-6">
             <div className="flex sm:block items-center gap-4">
               <div className="w-16 h-16 sm:w-28 sm:h-28 rounded-full bg-white p-0.5 sm:p-1 shadow-[0_0_40px_rgba(99,102,241,0.35)] sm:mb-6 overflow-hidden shrink-0">
                 <img
@@ -490,7 +484,7 @@ export function AuthView({
           </div>
 
           {/* Right Portal Card (Appears right below title on phone, and on right column on laptop) */}
-          <div id="portal-card" className="lg:col-span-6 lg:col-start-7 lg:row-start-1 lg:row-span-2">
+          <div id="portal-card" className="lg:col-span-6">
             <div className="w-full max-w-xl lg:ml-auto bg-white border border-white/20 rounded-xl shadow-[0_24px_64px_-16px_rgba(99,102,241,0.4)] overflow-hidden">
               {portal === 'STAFF' ? (
                 <div className="p-5 sm:p-8">
@@ -911,108 +905,11 @@ export function AuthView({
             </div>
           </div>
 
-          {/* 4-Card Luminous Dark Glass Process Grid (Below card on phone, left column row 2 on laptop) */}
-          <div className="lg:col-span-6 lg:col-start-1 lg:row-start-2 grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3.5">
-              <div className="text-[11px] font-medium text-indigo-300">01. Request</div>
-              <div className="mt-2 text-xs font-semibold text-white">Staff Requisition</div>
-              <p className="mt-1 text-[11px] text-slate-400 leading-snug">Submit gear needs by department</p>
-            </div>
-            <div className="rounded-xl bg-white/[0.04] border border-indigo-400/30 p-3.5 shadow-[0_8px_28px_-10px_rgba(99,102,241,0.45)]">
-              <div className="text-[11px] font-medium text-violet-300">02. Approve</div>
-              <div className="mt-2 text-xs font-semibold text-white">Unit Reservation</div>
-              <p className="mt-1 text-[11px] text-slate-400 leading-snug">Hold verified stock units</p>
-            </div>
-            <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3.5">
-              <div className="text-[11px] font-medium text-amber-300">03. Issue</div>
-              <div className="mt-2 text-xs font-semibold text-white">Desk Handover</div>
-              <p className="mt-1 text-[11px] text-slate-400 leading-snug">Track active custody</p>
-            </div>
-            <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3.5">
-              <div className="text-[11px] font-medium text-emerald-300">04. Return</div>
-              <div className="mt-2 text-xs font-semibold text-white">Audit &amp; Restock</div>
-              <p className="mt-1 text-[11px] text-slate-400 leading-snug">Inspect and close loans</p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Crisp Light Precision Section with Subtle Flowing Wave SVG (Matching Light Frame Style) */}
-      <section id="lifecycle" className="relative overflow-hidden bg-white py-20 px-5 sm:px-8 border-b border-slate-200">
-        <svg
-          className="pointer-events-none absolute inset-x-0 bottom-0 w-full h-56 opacity-45"
-          viewBox="0 0 1440 240"
-          fill="none"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          <path d="M0 190 C 360 90, 720 230, 1440 70" stroke="url(#lubagaWaveGrad)" strokeWidth="1.5" />
-          <path d="M0 210 C 420 120, 820 250, 1440 105" stroke="url(#lubagaWaveGrad)" strokeWidth="1.2" opacity="0.7" />
-          <path d="M0 230 C 480 150, 900 260, 1440 140" stroke="url(#lubagaWaveGrad)" strokeWidth="1" opacity="0.45" />
-          <defs>
-            <linearGradient id="lubagaWaveGrad" x1="0" y1="0" x2="1440" y2="0" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#6366F1" />
-              <stop offset="55%" stopColor="#A855F7" />
-              <stop offset="100%" stopColor="#F59E0B" />
-            </linearGradient>
-          </defs>
-        </svg>
-
-        <div className="relative z-10 max-w-[1280px] mx-auto">
-          <div className="max-w-2xl mx-auto text-center">
-            <div className="text-xs font-semibold uppercase tracking-wider text-[#2563EB]">
-              Seamless Hospital Operations
-            </div>
-            <h2 className="mt-2.5 text-2xl sm:text-4xl font-bold tracking-tight text-[#0B0B14] text-balance">
-              Hospital teams enjoy{' '}
-              <span className="bg-gradient-to-r from-[#2563EB] via-[#7C3AED] to-[#EA580C] bg-clip-text text-transparent">
-                seamless equipment access
-              </span>
-            </h2>
-            <p className="mt-3 text-sm sm:text-base text-slate-600 leading-relaxed">
-              Every device stays accounted for from the moment staff submit a request through IT review, unit pickup, and verified return.
-            </p>
-          </div>
-
-          <div className="mt-12 grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="bg-white/95 border border-slate-200 rounded-xl p-6 shadow-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500">01. Staff Request</span>
-                <ClipboardList className="w-4 h-4 text-[#2563EB]" aria-hidden="true" />
-              </div>
-              <h3 className="mt-3 text-lg font-bold text-[#0B0B14]">Catalog &amp; Requisition</h3>
-              <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-                Hospital personnel view real-time available IT stock, select required quantities and return dates, and submit departmental requests in seconds.
-              </p>
-            </div>
-
-            <div className="bg-white/95 border border-slate-200 rounded-xl p-6 shadow-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500">02. IT Desk Control</span>
-                <PackageCheck className="w-4 h-4 text-violet-600" aria-hidden="true" />
-              </div>
-              <h3 className="mt-3 text-lg font-bold text-[#0B0B14]">Reservation &amp; Issuance</h3>
-              <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-                Authorized IT staff approve requests, reserve individual asset-coded units, and record physical handover with expected return deadlines.
-              </p>
-            </div>
-
-            <div className="bg-white/95 border border-slate-200 rounded-xl p-6 shadow-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500">03. Return &amp; Audit</span>
-                <RotateCcw className="w-4 h-4 text-amber-600" aria-hidden="true" />
-              </div>
-              <h3 className="mt-3 text-lg font-bold text-[#0B0B14]">Condition Inspection</h3>
-              <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-                Returned laptops, projectors, printers, and medical-admin peripherals are inspected at the desk, logged, and routed to available or maintenance stock.
-              </p>
-            </div>
-          </div>
         </div>
       </section>
 
       {/* Deep Obsidian Accountability Section */}
-      <section id="accountability" className="relative bg-[#0B0B14] text-white py-20 px-5 sm:px-8 overflow-hidden">
+      <section id="accountability" className="relative bg-[#0B0B14] text-white py-16 sm:py-20 px-5 sm:px-8 border-t border-white/10 overflow-hidden">
         <div
           className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[640px] h-[260px] rounded-full bg-indigo-600/15 blur-[120px]"
           aria-hidden="true"
