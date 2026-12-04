@@ -1,6 +1,5 @@
 import {
   ArrowLeft,
-  ArrowUpRight,
   Building,
   CheckCircle2,
   Copy,
@@ -640,9 +639,6 @@ export function AuthView({
             <a href="#portal" className="hover:text-[#0B0B14] transition-colors whitespace-nowrap shrink-0">
               Staff Portal
             </a>
-            <a href="#accountability" className="hover:text-[#0B0B14] transition-colors whitespace-nowrap shrink-0">
-              Accountability
-            </a>
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -661,7 +657,7 @@ export function AuthView({
       {/* Hero + Portal Workspace on Deep Obsidian Midnight with Luminous Indigo-Amber Glow */}
       <section
         id="portal"
-        className="relative overflow-hidden bg-[#0B0B14] text-white py-8 sm:py-16 lg:py-20 px-4 sm:px-8"
+        className="relative flex-1 flex items-center overflow-hidden bg-[#0B0B14] text-white py-8 sm:py-16 lg:py-20 px-4 sm:px-8"
       >
         {/* Subtle Luminous Ambient Light Rays */}
         <div
@@ -1247,66 +1243,6 @@ export function AuthView({
             </div>
           </div>
 
-        </div>
-      </section>
-
-      {/* Deep Obsidian Accountability Section */}
-      <section id="accountability" className="relative bg-[#0B0B14] text-white py-16 sm:py-20 px-5 sm:px-8 border-t border-white/10 overflow-hidden">
-        <div
-          className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[640px] h-[260px] rounded-full bg-indigo-600/15 blur-[120px]"
-          aria-hidden="true"
-        />
-
-        <div className="relative z-10 max-w-[1280px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-          <div className="lg:col-span-6 space-y-5">
-            <div className="text-xs font-semibold uppercase tracking-wider text-indigo-300">
-              Hospital-Wide Visibility
-            </div>
-            <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-white leading-tight text-balance">
-              Clear accountability{' '}
-              <span className="bg-gradient-to-r from-[#818CF8] via-[#C084FC] to-[#FB923C] bg-clip-text text-transparent">
-                for every IT asset
-              </span>
-            </h2>
-            <p className="text-sm text-slate-300 leading-relaxed">
-              Eliminate paper logbooks and unverified handoffs. Track exactly who holds each asset, when it is due back, and its full inspection history.
-            </p>
-            <div className="pt-2 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => jumpToStaffPortal('register')}
-                className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold rounded-lg transition-colors whitespace-nowrap"
-              >
-                <span>Create Staff Account</span>
-                <ArrowUpRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => jumpToStaffPortal('signin')}
-                className="inline-flex items-center gap-2 px-5 py-2.5 bg-white/10 hover:bg-white/15 border border-white/15 text-white text-sm font-semibold rounded-lg transition-colors whitespace-nowrap"
-              >
-                <span>Staff Sign In</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            {[
-              { code: '01', name: 'Live Asset Availability', detail: 'Instant visibility into available, reserved, and issued units.' },
-              { code: '02', name: 'Timed Reservations', detail: 'Approved requests hold designated asset-coded equipment for pickup.' },
-              { code: '03', name: 'Due-Date Tracking', detail: 'Automatic overdue alerts keep borrowed gear returning on schedule.' },
-              { code: '04', name: 'Verified Returns', detail: 'Desk inspection records equipment condition on every return.' },
-            ].map((item) => (
-              <div
-                key={item.code}
-                className="rounded-xl bg-white/[0.04] border border-white/10 p-5 hover:border-indigo-400/40 transition-colors"
-              >
-                <div className="font-mono text-[11px] font-semibold text-indigo-300">{item.code}</div>
-                <div className="mt-1.5 text-sm font-semibold text-white">{item.name}</div>
-                <div className="mt-1 text-xs text-slate-400 leading-relaxed">{item.detail}</div>
-              </div>
-            ))}
-          </div>
         </div>
       </section>
 

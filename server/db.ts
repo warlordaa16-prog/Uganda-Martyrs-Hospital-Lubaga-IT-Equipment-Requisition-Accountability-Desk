@@ -11,6 +11,16 @@ function resolveDbPath(): string {
     return customPath;
   }
 
+  const rootSqlitePath = path.resolve(process.cwd(), 'database.sqlite');
+  if (fs.existsSync(rootSqlitePath)) {
+    try {
+      fs.accessSync(rootSqlitePath, fs.constants.W_OK);
+      return rootSqlitePath;
+    } catch {
+      // Read-only filesystem; fall through to temp/writable check
+    }
+  }
+
   if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
     return path.join(os.tmpdir(), 'lubaga_it_equipment.db');
   }
@@ -32,10 +42,20 @@ export const db = new Database(dbPath);
 db.pragma('foreign_keys = ON');
 try {
   db.pragma('journal_mode = WAL');
+  db.pragma('synchronous = FULL');
+  db.pragma('wal_autocheckpoint = 50');
 } catch {
   // Fallback when filesystem does not support WAL sidecar files
 }
 db.pragma('busy_timeout = 5000');
+
+export function checkpointDatabase(): void {
+  try {
+    db.pragma('wal_checkpoint(PASSIVE)');
+  } catch {
+    // Ignore when WAL mode is not active
+  }
+}
 
 export function initDatabase(): void {
   db.exec(`
@@ -367,6 +387,178 @@ export function initDatabase(): void {
     insertCatIgnore.run('Other IT Accessories', 'ACC', 'Adapters, dongles, webcams, presenters, and misc accessories');
   });
   seedCategories();
+
+  // Seed baseline hospital IT equipment catalog items and available physical units when empty
+  const eqCount = (db.prepare('SELECT COUNT(*) as cnt FROM equipment').get() as { cnt: number }).cnt;
+  const unitCount = (db.prepare('SELECT COUNT(*) as cnt FROM equipment_units').get() as { cnt: number }).cnt;
+  if (eqCount === 0 && unitCount === 0) {
+    const findCatId = db.prepare('SELECT id FROM equipment_categories WHERE code_prefix = ? LIMIT 1');
+    const insertEquip = db.prepare(`
+      INSERT INTO equipment (category_id, name, brand, model, description, is_active)
+      VALUES (?, ?, ?, ?, ?, 1)
+    `);
+    const insertUnit = db.prepare(`
+      INSERT INTO equipment_units (equipment_id, asset_code, serial_number, physical_condition, current_location, status, notes)
+      VALUES (?, ?, ?, 'GOOD', 'IT Equipment Store', 'AVAILABLE', ?)
+    `);
+
+    const baselineCatalog: Array<{
+      prefix: string;
+      name: string;
+      brand: string;
+      model: string;
+      description: string;
+      qty: number;
+    }> = [
+      {
+        prefix: 'LAP',
+        name: 'Clinical Duty Laptop 14"',
+        brand: 'Lenovo',
+        model: 'ThinkPad T14',
+        description: '14-inch hospital workstation laptop with charger and carry sleeve for ward rounds, clinical reporting, and presentations.',
+        qty: 5,
+      },
+      {
+        prefix: 'LAP',
+        name: 'Admin & Conference Laptop 15"',
+        brand: 'HP',
+        model: 'ProBook 450 G10',
+        description: '15.6-inch laptop configured with hospital office suite and HDMI output for departmental meetings.',
+        qty: 3,
+      },
+      {
+        prefix: 'DESK',
+        name: 'Hospital Workstation Desktop',
+        brand: 'Dell',
+        model: 'OptiPlex 7010',
+        description: 'Compact desktop workstation tower ready for temporary clinic or reception desk deployment.',
+        qty: 4,
+      },
+      {
+        prefix: 'MIC',
+        name: 'USB Conference Microphone',
+        brand: 'Logitech',
+        model: 'USB Desk Mic',
+        description: 'Plug-and-play omnidirectional USB microphone for clinical board meetings, CME sessions, and telehealth.',
+        qty: 4,
+      },
+      {
+        prefix: 'PASP',
+        name: 'Portable PA Speaker System',
+        brand: 'JBL',
+        model: 'EON One Compact',
+        description: 'Battery-powered portable PA speaker with wireless mic input for hospital auditoriums and health camps.',
+        qty: 3,
+      },
+      {
+        prefix: 'PROJ',
+        name: 'Full HD Conference Projector',
+        brand: 'Epson',
+        model: 'EB-FH06',
+        description: '3,500-lumen 1080p presentation projector with HDMI/VGA inputs and remote control.',
+        qty: 3,
+      },
+      {
+        prefix: 'SPK',
+        name: 'USB Conference Speakerphone',
+        brand: 'Jabra',
+        model: 'Speak 510',
+        description: 'Portable conference speakerphone for boardroom audio and multi-party clinical calls.',
+        qty: 3,
+      },
+      {
+        prefix: 'MON',
+        name: '24-inch IPS Clinical Monitor',
+        brand: 'Dell',
+        model: 'P2422H',
+        description: '24-inch Full HD ergonomic display monitor with HDMI, DisplayPort, and VGA connectivity.',
+        qty: 4,
+      },
+      {
+        prefix: 'HDMI',
+        name: 'HDMI 2.0 Display Cable (3m)',
+        brand: 'Ugreen',
+        model: 'HD104',
+        description: '3-meter shielded HDMI cable for connecting laptops to projectors and conference screens.',
+        qty: 6,
+      },
+      {
+        prefix: 'VGA',
+        name: 'VGA Display Cable (3m)',
+        brand: 'StarTech',
+        model: 'MXTHQMM3M',
+        description: '3-meter heavy-duty VGA monitor/projector interconnect cable.',
+        qty: 4,
+      },
+      {
+        prefix: 'TVC',
+        name: 'TV Coaxial / AV Display Cable',
+        brand: 'Belkin',
+        model: 'AV-5M',
+        description: '5-meter television/display interconnect cable for ward and waiting-area screens.',
+        qty: 3,
+      },
+      {
+        prefix: 'EXT',
+        name: '6-Way Surge Power Extension (5m)',
+        brand: 'APC',
+        model: 'PM6-UK',
+        description: 'Surge-protected 6-socket UK power extension cord for medical-admin events and temporary clinics.',
+        qty: 6,
+      },
+      {
+        prefix: 'KBD',
+        name: 'USB Standard Keyboard',
+        brand: 'Logitech',
+        model: 'K120',
+        description: 'Spill-resistant full-size USB keyboard for clinical and administrative workstations.',
+        qty: 5,
+      },
+      {
+        prefix: 'MSE',
+        name: 'USB Optical Mouse',
+        brand: 'Logitech',
+        model: 'B100',
+        description: 'Wired plug-and-play optical USB mouse for laptops and desktop workstations.',
+        qty: 6,
+      },
+      {
+        prefix: 'NET',
+        name: 'Portable Wi-Fi / 4G Router & Patch Kit',
+        brand: 'TP-Link',
+        model: 'Archer MR600',
+        description: 'Portable dual-band router with Cat6 Ethernet patch cables for off-site outreach and backup connectivity.',
+        qty: 3,
+      },
+      {
+        prefix: 'ACC',
+        name: 'USB-C to HDMI/USB Multiport Adapter',
+        brand: 'Anker',
+        model: 'PowerExpand 5-in-1',
+        description: 'USB-C presentation dongle with HDMI, Gigabit Ethernet, and USB-A ports.',
+        qty: 5,
+      },
+    ];
+
+    const seedInventory = db.transaction(() => {
+      const seqByPrefix = new Map<string, number>();
+      for (const item of baselineCatalog) {
+        const cat = findCatId.get(item.prefix) as { id: number } | undefined;
+        if (!cat) continue;
+        const eqRes = insertEquip.run(cat.id, item.name, item.brand, item.model, item.description);
+        const eqId = Number(eqRes.lastInsertRowid);
+        let seq = seqByPrefix.get(item.prefix) || 0;
+        for (let i = 0; i < item.qty; i += 1) {
+          seq += 1;
+          const assetCode = `${item.prefix}-${String(seq).padStart(3, '0')}`;
+          const serialNo = `SN-LUB-${item.prefix}-${String(seq).padStart(4, '0')}`;
+          insertUnit.run(eqId, assetCode, serialNo, 'Baseline Lubaga IT Store inventory');
+        }
+        seqByPrefix.set(item.prefix, seq);
+      }
+    });
+    seedInventory();
+  }
 
   const settingsDefaults: Record<string, string> = {
     hospital_name: "Uganda Martyrs' Hospital Lubaga",

@@ -501,6 +501,7 @@ function StaffRequestForm({
 }) {
   const [categories, setCategories] = useState<EquipmentCategory[]>([]);
   const [equipmentList, setEquipmentList] = useState<EquipmentModel[]>([]);
+  const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [categoryId, setCategoryId] = useState(preselectedCategoryId ? String(preselectedCategoryId) : '');
   const [equipmentId, setEquipmentId] = useState(preselectedEquipmentId ? String(preselectedEquipmentId) : '');
   const [quantity, setQuantity] = useState('1');
@@ -520,21 +521,29 @@ function StaffRequestForm({
   const [successMsg, setSuccessMsg] = useState('');
 
   useEffect(() => {
-    apiFetch<{ categories: EquipmentCategory[]; equipment: EquipmentModel[] }>('/api/staff/equipment').then((res) => {
-      setCategories(res.categories);
-      setEquipmentList(res.equipment);
-      if (preselectedEquipmentId) {
-        const match = res.equipment.find((e) => e.id === preselectedEquipmentId);
-        if (match) {
-          setCategoryId(String(match.category_id));
-          setEquipmentId(String(match.id));
+    setLoadingCatalog(true);
+    apiFetch<{ categories: EquipmentCategory[]; equipment: EquipmentModel[] }>('/api/staff/equipment')
+      .then((res) => {
+        setCategories(res.categories);
+        setEquipmentList(res.equipment);
+        if (preselectedEquipmentId) {
+          const match = res.equipment.find((e) => e.id === preselectedEquipmentId);
+          if (match) {
+            setCategoryId(String(match.category_id));
+            setEquipmentId(String(match.id));
+          }
+        } else if (preselectedCategoryId) {
+          setCategoryId(String(preselectedCategoryId));
+          const firstInCat = res.equipment.find((e) => e.category_id === preselectedCategoryId);
+          if (firstInCat) setEquipmentId(String(firstInCat.id));
         }
-      } else if (preselectedCategoryId) {
-        setCategoryId(String(preselectedCategoryId));
-        const firstInCat = res.equipment.find((e) => e.category_id === preselectedCategoryId);
-        if (firstInCat) setEquipmentId(String(firstInCat.id));
-      }
-    });
+      })
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : 'Unable to load equipment catalog.');
+      })
+      .finally(() => {
+        setLoadingCatalog(false);
+      });
   }, [preselectedEquipmentId, preselectedCategoryId]);
 
   const filteredEquipment = categoryId
@@ -640,38 +649,58 @@ function StaffRequestForm({
             <label className="block text-xs font-semibold text-slate-700 mb-1">Item Category</label>
             <select
               value={categoryId}
+              disabled={loadingCatalog}
               onChange={(e) => {
-                setCategoryId(e.target.value);
-                setEquipmentId('');
+                const nextCat = e.target.value;
+                setCategoryId(nextCat);
+                const matches = nextCat
+                  ? equipmentList.filter((item) => String(item.category_id) === nextCat)
+                  : equipmentList;
+                setEquipmentId(matches.length === 1 ? String(matches[0].id) : '');
               }}
               className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm text-slate-900 border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
             >
-              <option value="">All Categories</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
+              <option value="">All Categories ({equipmentList.length} items)</option>
+              {categories.map((c) => {
+                const catCount = equipmentList.filter((item) => item.category_id === c.id).length;
+                return (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({catCount})
+                  </option>
+                );
+              })}
             </select>
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">Item</label>
             <select
               required
+              disabled={loadingCatalog || filteredEquipment.length === 0}
               value={equipmentId}
               onChange={(e) => {
                 setEquipmentId(e.target.value);
                 setUnavailableNotice(null);
               }}
-              className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm text-slate-900 border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+              className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm text-slate-900 border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB] disabled:bg-slate-50 disabled:text-slate-500"
             >
-              <option value="">Select item...</option>
+              <option value="">
+                {loadingCatalog
+                  ? 'Loading equipment items...'
+                  : filteredEquipment.length === 0
+                    ? 'No items available in this category'
+                    : 'Select item...'}
+              </option>
               {filteredEquipment.map((eq) => (
                 <option key={eq.id} value={eq.id}>
                   {eq.name} ({eq.available_units || 0} available)
                 </option>
               ))}
             </select>
+            {!loadingCatalog && filteredEquipment.length === 0 && (
+              <p className="mt-1 text-[11px] text-amber-700">
+                No catalog items exist in this category yet. Select &ldquo;All Categories&rdquo; or ask IT Admin to register items.
+              </p>
+            )}
           </div>
         </div>
 

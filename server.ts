@@ -4,6 +4,7 @@ import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { createApiApp } from './server/app.ts';
+import { checkpointDatabase, db } from './server/db.ts';
 import { sweepExpirationsAndOverdue } from './server/lifecycle.ts';
 
 const app = createApiApp();
@@ -11,10 +12,24 @@ const app = createApiApp();
 setInterval(() => {
   try {
     sweepExpirationsAndOverdue(true);
+    checkpointDatabase();
   } catch {
     // Keep sweeper resilient
   }
 }, 60_000);
+
+function handleShutdown() {
+  try {
+    db.pragma('wal_checkpoint(TRUNCATE)');
+    db.close();
+  } catch {
+    // Ignore close errors during shutdown
+  }
+  process.exit(0);
+}
+
+process.once('SIGINT', handleShutdown);
+process.once('SIGTERM', handleShutdown);
 
 const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === 'production';
