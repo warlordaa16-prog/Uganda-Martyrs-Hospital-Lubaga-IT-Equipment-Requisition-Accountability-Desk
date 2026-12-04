@@ -1,12 +1,8 @@
 import {
   ArrowLeft,
-  Building,
   CheckCircle2,
-  Copy,
   Eye,
   EyeOff,
-  Fingerprint,
-  KeyRound,
   Lock,
   MailCheck,
   RefreshCw,
@@ -17,11 +13,6 @@ import React, { useEffect, useState } from 'react';
 import { BiometricPanel } from '../components/BiometricPanel';
 import { OfflineIndicator, PWAInstallButton } from '../components/PWAControls';
 import { ApiError, apiFetch, setAccessToken } from '../lib/api';
-import {
-  type BiometricCapability,
-  authenticateWithBiometrics,
-  detectBiometricCapability,
-} from '../lib/biometrics';
 import type { Department, UserProfile } from '../types';
 
 interface SetupStatus {
@@ -30,14 +21,10 @@ interface SetupStatus {
   hasStaff?: boolean;
   totalUsers: number;
   departments: Department[];
-  adEnabled?: boolean;
-  adDomain?: string;
-  azureAdEnabled?: boolean;
 }
 
 type PortalType = 'STAFF' | 'ADMIN';
 type StaffMode = 'signin' | 'register' | 'activate';
-type AuthMethod = 'password' | 'ad' | 'biometric';
 
 export function AuthView({
   onAuthenticated,
@@ -50,9 +37,6 @@ export function AuthView({
 
   const [portal, setPortal] = useState<PortalType>('STAFF');
   const [staffMode, setStaffMode] = useState<StaffMode>('signin');
-  const [authMethod, setAuthMethod] = useState<AuthMethod>('password');
-  const [capability, setCapability] = useState<BiometricCapability | null>(null);
-  const [copiedUrl, setCopiedUrl] = useState(false);
 
   // Sign-in state
   const [username, setUsername] = useState('');
@@ -98,12 +82,8 @@ export function AuthView({
     setLoadingStatus(true);
     setLoadError('');
     try {
-      const [status, cap] = await Promise.all([
-        apiFetch<SetupStatus>('/api/auth/setup-status'),
-        detectBiometricCapability(),
-      ]);
+      const status = await apiFetch<SetupStatus>('/api/auth/setup-status');
       setSetupStatus(status);
-      setCapability(cap);
 
       if (status.departments.length > 0) {
         const itDept = status.departments.find((d) => d.code === 'IT') || status.departments[0];
@@ -155,9 +135,6 @@ export function AuthView({
     setSuccessNotice('');
     setPassword('');
     setShowPassword(false);
-    if (nextPortal === 'ADMIN' && authMethod === 'ad') {
-      setAuthMethod('password');
-    }
   }
 
   function switchStaffMode(nextMode: StaffMode) {
@@ -330,295 +307,76 @@ export function AuthView({
     }
   }
 
-  async function handleAdLogin(e: React.FormEvent) {
-    e.preventDefault();
-    setError('');
-    setSuccessNotice('');
-    setSubmitting(true);
-    try {
-      const res = await apiFetch<{ token: string; user: UserProfile }>('/api/auth/ad-login', {
-        method: 'POST',
-        body: JSON.stringify({ username, password }),
-      });
-      setAccessToken(res.token);
-      onAuthenticated(res.user);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Active Directory sign-in failed.');
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  async function handleBiometricLogin(e: React.FormEvent, targetPortal: PortalType) {
-    e.preventDefault();
-    setError('');
-    setSuccessNotice('');
-    setSubmitting(true);
-    try {
-      const res = await authenticateWithBiometrics<UserProfile>(username.trim() || undefined, targetPortal);
-      setAccessToken(res.token);
-      onAuthenticated(res.user);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 403 && err.data?.requiresActivation) {
-        const emailFromErr = typeof err.data.email === 'string' ? err.data.email : username;
-        setPortal('STAFF');
-        setActivationEmail(emailFromErr);
-        setPreviewOtp('');
-        setStaffMode('activate');
-        setError(err.message);
-      } else {
-        setError(err instanceof Error ? err.message : 'Biometric authentication failed.');
-      }
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  function handleCopyUrl() {
-    navigator.clipboard?.writeText(window.location.href).then(() => {
-      setCopiedUrl(true);
-      setTimeout(() => setCopiedUrl(false), 2500);
-    });
-  }
-
   function renderSignInForm(targetPortal: PortalType) {
     const isAdminPortal = targetPortal === 'ADMIN';
     return (
       <div>
-        <div
-          className={`grid ${isAdminPortal ? 'grid-cols-2' : 'grid-cols-3'} gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200`}
-        >
-          <button
-            type="button"
-            onClick={() => {
-              setAuthMethod('password');
-              setError('');
-            }}
-            className={`min-h-[44px] sm:min-h-0 flex items-center justify-center gap-1.5 py-2 px-2 text-[11px] sm:text-xs font-semibold rounded-md transition-colors min-w-0 ${
-              authMethod === 'password'
-                ? 'bg-white text-[#0B0B14] shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <KeyRound className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span className="truncate">
-              <span className="sm:hidden">Password</span>
-              <span className="hidden sm:inline">Email &amp; Password</span>
-            </span>
-          </button>
-          {!isAdminPortal && (
-            <button
-              type="button"
-              onClick={() => {
-                setAuthMethod('ad');
-                setError('');
-              }}
-              className={`min-h-[44px] sm:min-h-0 flex items-center justify-center gap-1.5 py-2 px-2 text-[11px] sm:text-xs font-semibold rounded-md transition-colors min-w-0 ${
-                authMethod === 'ad'
-                  ? 'bg-white text-[#0B0B14] shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Building className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">
-                <span className="sm:hidden">AD Login</span>
-                <span className="hidden sm:inline">Active Directory</span>
-              </span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              setAuthMethod('biometric');
-              setError('');
-            }}
-            className={`min-h-[44px] sm:min-h-0 flex items-center justify-center gap-1.5 py-2 px-2 text-[11px] sm:text-xs font-semibold rounded-md transition-colors min-w-0 ${
-              authMethod === 'biometric'
-                ? 'bg-white text-[#0B0B14] shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Fingerprint className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span className="truncate">
-              <span className="sm:hidden">Biometrics</span>
-              <span className="hidden sm:inline">Biometrics</span>
-            </span>
-          </button>
-        </div>
-
         {successNotice && (
-          <div className="mt-4 rounded-lg bg-emerald-50 border border-emerald-200 p-3.5 text-sm text-emerald-900 flex items-start gap-2.5">
+          <div className="mb-4 rounded-lg bg-emerald-50 border border-emerald-200 p-3.5 text-sm text-emerald-900 flex items-start gap-2.5">
             <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
             <span>{successNotice}</span>
           </div>
         )}
 
         {error && (
-          <div className="mt-4 rounded-lg bg-red-50 border border-red-200 p-3.5 text-sm text-red-800">{error}</div>
+          <div className="mb-4 rounded-lg bg-red-50 border border-red-200 p-3.5 text-sm text-red-800">{error}</div>
         )}
 
-        {authMethod === 'password' ? (
-          <form onSubmit={(e) => void handlePasswordLogin(e, targetPortal)} className="mt-5 space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                {isAdminPortal ? 'Administrator Email or Username' : 'Email or Username'}
-              </label>
+        <form onSubmit={(e) => void handlePasswordLogin(e, targetPortal)} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              {isAdminPortal ? 'Administrator Email or Username' : 'Email or Username'}
+            </label>
+            <input
+              type="text"
+              required
+              spellCheck={false}
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              autoComplete="username"
+              placeholder={isAdminPortal ? 'Enter administrator email or username' : 'Enter your email or username'}
+              className="w-full h-11 px-3.5 text-sm text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB] focus:border-[#2563EB]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">Password</label>
+            <div className="relative">
               <input
-                type="text"
+                type={showPassword ? 'text' : 'password'}
                 required
-                spellCheck={false}
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                autoComplete="username"
-                placeholder={isAdminPortal ? 'Enter administrator email or username' : 'Enter your email or username'}
-                className="w-full h-11 px-3.5 text-sm text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB] focus:border-[#2563EB]"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="current-password"
+                placeholder="Enter your password"
+                className="w-full h-11 pl-3.5 pr-10 text-sm text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB] focus:border-[#2563EB]"
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                className="absolute inset-y-0 right-0 px-3 flex items-center text-slate-500 hover:text-slate-800"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
+          </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Password</label>
-              <div className="relative">
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete="current-password"
-                  placeholder="Enter your password"
-                  className="w-full h-11 pl-3.5 pr-10 text-sm text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB] focus:border-[#2563EB]"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  className="absolute inset-y-0 right-0 px-3 flex items-center text-slate-500 hover:text-slate-800"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full h-11 px-4 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-            >
-              <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>
-                {submitting
-                  ? 'Signing in...'
-                  : isAdminPortal
-                    ? 'Sign In to IT Admin Portal'
-                    : 'Sign In'}
-              </span>
-            </button>
-          </form>
-        ) : authMethod === 'ad' ? (
-          <form onSubmit={(e) => void handleAdLogin(e)} className="mt-5 space-y-4">
-            <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700">
-              <div className="font-semibold text-slate-900">
-                Hospital Active Directory / Domain Sign-In
-                {setupStatus?.adDomain ? ` (${setupStatus.adDomain})` : ''}
-              </div>
-              <p className="mt-1 text-slate-600">
-                Sign in seamlessly with your hospital network credentials without manual registration.
-                {setupStatus?.adEnabled === false && ' (IT Admin can configure LDAP/LDAPS in Settings.)'}
-              </p>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Domain Username or Email
-              </label>
-              <input
-                type="text"
-                required
-                spellCheck={false}
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                autoComplete="username"
-                placeholder={setupStatus?.adDomain ? `user@${setupStatus.adDomain}` : 'user@lubagahospital.org'}
-                className="w-full h-11 px-3.5 text-sm text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB] focus:border-[#2563EB]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Domain Password</label>
-              <div className="relative">
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete="current-password"
-                  placeholder="Enter your Active Directory password"
-                  className="w-full h-11 pl-3.5 pr-10 text-sm text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB] focus:border-[#2563EB]"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  className="absolute inset-y-0 right-0 px-3 flex items-center text-slate-500 hover:text-slate-800"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full h-11 px-4 bg-[#0B0B14] hover:bg-[#19192B] text-white text-sm font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-            >
-              <Building className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>{submitting ? 'Authenticating Directory...' : 'Sign In with Active Directory'}</span>
-            </button>
-          </form>
-        ) : (
-          <form onSubmit={(e) => void handleBiometricLogin(e, targetPortal)} className="mt-5 space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Email or Username <span className="text-slate-400 font-normal">(optional for passkey autofill)</span>
-              </label>
-              <input
-                type="text"
-                spellCheck={false}
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="Leave blank to choose a saved passkey"
-                autoComplete="username webauthn"
-                className="w-full h-11 px-3.5 text-sm text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB] focus:border-[#2563EB]"
-              />
-            </div>
-
-            {capability?.inIframe && (
-              <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2">
-                <span>If your browser blocks biometric prompts inside an embedded frame, open the URL directly in a standalone tab.</span>
-                <button
-                  type="button"
-                  onClick={handleCopyUrl}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-slate-300 rounded text-xs font-medium text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0"
-                >
-                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{copiedUrl ? 'Copied' : 'Copy URL'}</span>
-                </button>
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={submitting || (capability !== null && !capability.supported)}
-              className="w-full h-11 px-4 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-            >
-              <Fingerprint className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>{submitting ? 'Verifying Biometrics...' : 'Sign In with Biometrics'}</span>
-            </button>
-
-            <p className="text-xs text-slate-500 text-center">
-              Sign in once with your password to enroll your device fingerprint, Face ID, or security key.
-            </p>
-          </form>
-        )}
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full h-11 px-4 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+          >
+            <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>
+              {submitting
+                ? 'Signing in...'
+                : isAdminPortal
+                  ? 'Sign In to IT Admin Portal'
+                  : 'Sign In'}
+            </span>
+          </button>
+        </form>
       </div>
     );
   }
@@ -715,7 +473,7 @@ export function AuthView({
                       <p className="mt-0.5 text-xs text-slate-600">
                         {staffMode === 'register'
                           ? 'Create your staff account first, then sign in to access the portal.'
-                          : 'Sign in with your account credentials or enrolled device passkey.'}
+                          : 'Sign in with your registered email or username and password.'}
                       </p>
                     </div>
 
@@ -1058,7 +816,7 @@ export function AuthView({
                       <h2 className="text-lg font-bold tracking-tight text-white">IT Administrator</h2>
                       <p className="text-xs text-slate-300 mt-0.5">
                         {setupStatus?.hasAdmin !== false
-                          ? 'Enter your administrator credentials or use biometrics to sign in.'
+                          ? 'Enter your administrator credentials to sign in.'
                           : 'Enter your IT Administrator details to activate the console.'}
                       </p>
                     </div>
