@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   ArrowUpRight,
+  Building,
   CheckCircle2,
   Copy,
   Eye,
@@ -8,12 +9,15 @@ import {
   Fingerprint,
   KeyRound,
   Lock,
+  MailCheck,
+  RefreshCw,
   ShieldCheck,
   UserPlus,
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { BiometricPanel } from '../components/BiometricPanel';
-import { apiFetch, setAccessToken } from '../lib/api';
+import { OfflineIndicator, PWAInstallButton } from '../components/PWAControls';
+import { ApiError, apiFetch, setAccessToken } from '../lib/api';
 import {
   type BiometricCapability,
   authenticateWithBiometrics,
@@ -27,11 +31,14 @@ interface SetupStatus {
   hasStaff?: boolean;
   totalUsers: number;
   departments: Department[];
+  adEnabled?: boolean;
+  adDomain?: string;
+  azureAdEnabled?: boolean;
 }
 
 type PortalType = 'STAFF' | 'ADMIN';
-type StaffMode = 'signin' | 'register';
-type AuthMethod = 'password' | 'biometric';
+type StaffMode = 'signin' | 'register' | 'activate';
+type AuthMethod = 'password' | 'ad' | 'biometric';
 
 export function AuthView({
   onAuthenticated,
@@ -56,20 +63,26 @@ export function AuthView({
   const [error, setError] = useState('');
   const [successNotice, setSuccessNotice] = useState('');
 
+  // Activation OTP state
+  const [activationEmail, setActivationEmail] = useState('');
+  const [activationOtp, setActivationOtp] = useState('');
+  const [previewOtp, setPreviewOtp] = useState('');
+  const [resendingOtp, setResendingOtp] = useState(false);
+
   // Staff self-registration state
   const [registerForm, setRegisterForm] = useState({
-    staff_number: '',
-    full_name: '',
-    department_id: '',
-    job_title: '',
-    email: '',
+    first_name: '',
+    last_name: '',
     telephone: '',
-    username: '',
+    department_id: '',
+    service_element: '',
+    useCustomServiceElement: false,
+    email: '',
     password: '',
     confirm_password: '',
   });
 
-  // First-time IT Administrator activation state (zero demo accounts)
+  // First-time IT Administrator activation state
   const [adminForm, setAdminForm] = useState({
     staff_number: '',
     full_name: '',
@@ -111,6 +124,30 @@ export function AuthView({
 
   useEffect(() => {
     void loadStatus();
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get('activate_token');
+    const emailParam = params.get('email');
+    if (token) {
+      setPortal('STAFF');
+      setStaffMode('activate');
+      if (emailParam) setActivationEmail(emailParam);
+      setSubmitting(true);
+      apiFetch<{ token: string; user: UserProfile }>('/api/auth/verify-activation', {
+        method: 'POST',
+        body: JSON.stringify({ token, email: emailParam || undefined }),
+      })
+        .then((res) => {
+          window.history.replaceState({}, document.title, window.location.pathname);
+          setAccessToken(res.token);
+          onAuthenticated(res.user);
+        })
+        .catch((err) => {
+          setError(err instanceof Error ? err.message : 'Activation link verification failed. Please enter your 6-digit OTP.');
+        })
+        .finally(() => {
+          setSubmitting(false);
+        });
+    }
   }, []);
 
   function switchPortal(nextPortal: PortalType) {
@@ -119,6 +156,9 @@ export function AuthView({
     setSuccessNotice('');
     setPassword('');
     setShowPassword(false);
+    if (nextPortal === 'ADMIN' && authMethod === 'ad') {
+      setAuthMethod('password');
+    }
   }
 
   function switchStaffMode(nextMode: StaffMode) {
@@ -144,37 +184,99 @@ export function AuthView({
       setError('Password and confirmation do not match.');
       return;
     }
+    if (registerForm.useCustomServiceElement && !registerForm.service_element.trim()) {
+      setError('Please enter your Service Element or Department name.');
+      return;
+    }
 
     setSubmitting(true);
     try {
-      const res = await apiFetch<{ ok: boolean; user: UserProfile }>('/api/auth/register', {
+      const payload = {
+        first_name: registerForm.first_name.trim(),
+        last_name: registerForm.last_name.trim(),
+        telephone: registerForm.telephone.trim(),
+        department_id: registerForm.useCustomServiceElement ? undefined : registerForm.department_id,
+        service_element: registerForm.useCustomServiceElement ? registerForm.service_element.trim() : undefined,
+        email: registerForm.email.trim(),
+        password: registerForm.password,
+      };
+      const res = await apiFetch<{
+        ok: boolean;
+        requiresActivation?: boolean;
+        email?: string;
+        previewOtp?: string;
+        user: UserProfile;
+      }>('/api/auth/register', {
         method: 'POST',
-        body: JSON.stringify(registerForm),
+        body: JSON.stringify(payload),
       });
-      const createdUsername = res.user.username;
-      setUsername(createdUsername);
+      const targetEmail = res.email || res.user.email;
+      setUsername(targetEmail);
+      setActivationEmail(targetEmail);
+      setActivationOtp('');
+      setPreviewOtp(res.previewOtp || '');
       setPassword('');
       setRegisterForm((prev) => ({
         ...prev,
-        staff_number: '',
-        full_name: '',
-        job_title: '',
-        email: '',
+        first_name: '',
+        last_name: '',
         telephone: '',
-        username: '',
+        service_element: '',
+        useCustomServiceElement: false,
+        email: '',
         password: '',
         confirm_password: '',
       }));
       setSuccessNotice(
-        `Account created for ${res.user.full_name}. Please sign in with your credentials to access the Hospital Staff Portal.`
+        `Activation mail and 6-digit OTP sent to ${targetEmail}. Verify your account below before logging into the dashboard.`
       );
-      setStaffMode('signin');
-      setAuthMethod('password');
+      setStaffMode('activate');
       setSetupStatus((prev) => (prev ? { ...prev, initialized: true, totalUsers: prev.totalUsers + 1 } : prev));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create staff account.');
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleVerifyActivation(e: React.FormEvent) {
+    e.preventDefault();
+    setError('');
+    setSuccessNotice('');
+    setSubmitting(true);
+    try {
+      const res = await apiFetch<{ token: string; user: UserProfile }>('/api/auth/verify-activation', {
+        method: 'POST',
+        body: JSON.stringify({ email: activationEmail.trim(), otp: activationOtp.trim() }),
+      });
+      setAccessToken(res.token);
+      onAuthenticated(res.user);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Invalid or expired activation OTP.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleResendOtp() {
+    if (!activationEmail.trim()) {
+      setError('Enter your registered email address first.');
+      return;
+    }
+    setResendingOtp(true);
+    setError('');
+    setSuccessNotice('');
+    try {
+      const res = await apiFetch<{ ok: boolean; email: string; previewOtp?: string }>('/api/auth/resend-activation', {
+        method: 'POST',
+        body: JSON.stringify({ email: activationEmail.trim() }),
+      });
+      setPreviewOtp(res.previewOtp || '');
+      setSuccessNotice(`A fresh 6-digit activation OTP and link have been sent to ${res.email}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to resend activation OTP.');
+    } finally {
+      setResendingOtp(false);
     }
   }
 
@@ -214,7 +316,35 @@ export function AuthView({
       setAccessToken(res.token);
       onAuthenticated(res.user);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Sign-in failed.');
+      if (err instanceof ApiError && err.status === 403 && err.data?.requiresActivation) {
+        const emailFromErr = typeof err.data.email === 'string' ? err.data.email : username;
+        setPortal('STAFF');
+        setActivationEmail(emailFromErr);
+        setPreviewOtp('');
+        setStaffMode('activate');
+        setError(err.message);
+      } else {
+        setError(err instanceof Error ? err.message : 'Sign-in failed.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleAdLogin(e: React.FormEvent) {
+    e.preventDefault();
+    setError('');
+    setSuccessNotice('');
+    setSubmitting(true);
+    try {
+      const res = await apiFetch<{ token: string; user: UserProfile }>('/api/auth/ad-login', {
+        method: 'POST',
+        body: JSON.stringify({ username, password }),
+      });
+      setAccessToken(res.token);
+      onAuthenticated(res.user);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Active Directory sign-in failed.');
     } finally {
       setSubmitting(false);
     }
@@ -230,7 +360,16 @@ export function AuthView({
       setAccessToken(res.token);
       onAuthenticated(res.user);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Biometric authentication failed.');
+      if (err instanceof ApiError && err.status === 403 && err.data?.requiresActivation) {
+        const emailFromErr = typeof err.data.email === 'string' ? err.data.email : username;
+        setPortal('STAFF');
+        setActivationEmail(emailFromErr);
+        setPreviewOtp('');
+        setStaffMode('activate');
+        setError(err.message);
+      } else {
+        setError(err instanceof Error ? err.message : 'Biometric authentication failed.');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -247,14 +386,16 @@ export function AuthView({
     const isAdminPortal = targetPortal === 'ADMIN';
     return (
       <div>
-        <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200">
+        <div
+          className={`grid ${isAdminPortal ? 'grid-cols-2' : 'grid-cols-3'} gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200`}
+        >
           <button
             type="button"
             onClick={() => {
               setAuthMethod('password');
               setError('');
             }}
-            className={`min-h-[44px] sm:min-h-0 flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-2 sm:px-3 text-[11px] sm:text-xs font-semibold rounded-md transition-colors min-w-0 ${
+            className={`min-h-[44px] sm:min-h-0 flex items-center justify-center gap-1.5 py-2 px-2 text-[11px] sm:text-xs font-semibold rounded-md transition-colors min-w-0 ${
               authMethod === 'password'
                 ? 'bg-white text-[#0B0B14] shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
@@ -263,16 +404,36 @@ export function AuthView({
             <KeyRound className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span className="truncate">
               <span className="sm:hidden">Password</span>
-              <span className="hidden sm:inline">Username &amp; Password</span>
+              <span className="hidden sm:inline">Email &amp; Password</span>
             </span>
           </button>
+          {!isAdminPortal && (
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMethod('ad');
+                setError('');
+              }}
+              className={`min-h-[44px] sm:min-h-0 flex items-center justify-center gap-1.5 py-2 px-2 text-[11px] sm:text-xs font-semibold rounded-md transition-colors min-w-0 ${
+                authMethod === 'ad'
+                  ? 'bg-white text-[#0B0B14] shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Building className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">
+                <span className="sm:hidden">AD Login</span>
+                <span className="hidden sm:inline">Active Directory</span>
+              </span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
               setAuthMethod('biometric');
               setError('');
             }}
-            className={`min-h-[44px] sm:min-h-0 flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-2 sm:px-3 text-[11px] sm:text-xs font-semibold rounded-md transition-colors min-w-0 ${
+            className={`min-h-[44px] sm:min-h-0 flex items-center justify-center gap-1.5 py-2 px-2 text-[11px] sm:text-xs font-semibold rounded-md transition-colors min-w-0 ${
               authMethod === 'biometric'
                 ? 'bg-white text-[#0B0B14] shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
@@ -281,7 +442,7 @@ export function AuthView({
             <Fingerprint className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span className="truncate">
               <span className="sm:hidden">Biometrics</span>
-              <span className="hidden sm:inline">Biometric Passkey</span>
+              <span className="hidden sm:inline">Biometrics</span>
             </span>
           </button>
         </div>
@@ -301,7 +462,7 @@ export function AuthView({
           <form onSubmit={(e) => void handlePasswordLogin(e, targetPortal)} className="mt-5 space-y-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                {isAdminPortal ? 'Administrator Email or Username' : 'Username or Email'}
+                {isAdminPortal ? 'Administrator Email or Username' : 'Email or Username'}
               </label>
               <input
                 type="text"
@@ -310,7 +471,7 @@ export function AuthView({
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 autoComplete="username"
-                placeholder={isAdminPortal ? 'Enter administrator email or username' : 'Enter your username or email'}
+                placeholder={isAdminPortal ? 'Enter administrator email or username' : 'Enter your email or username'}
                 className="w-full h-11 px-3.5 text-sm text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB] focus:border-[#2563EB]"
               />
             </div>
@@ -353,11 +514,72 @@ export function AuthView({
               </span>
             </button>
           </form>
+        ) : authMethod === 'ad' ? (
+          <form onSubmit={(e) => void handleAdLogin(e)} className="mt-5 space-y-4">
+            <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700">
+              <div className="font-semibold text-slate-900">
+                Hospital Active Directory / Domain Sign-In
+                {setupStatus?.adDomain ? ` (${setupStatus.adDomain})` : ''}
+              </div>
+              <p className="mt-1 text-slate-600">
+                Sign in seamlessly with your hospital network credentials without manual registration.
+                {setupStatus?.adEnabled === false && ' (IT Admin can configure LDAP/LDAPS in Settings.)'}
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Domain Username or Email
+              </label>
+              <input
+                type="text"
+                required
+                spellCheck={false}
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                autoComplete="username"
+                placeholder={setupStatus?.adDomain ? `user@${setupStatus.adDomain}` : 'user@lubagahospital.org'}
+                className="w-full h-11 px-3.5 text-sm text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB] focus:border-[#2563EB]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Domain Password</label>
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="current-password"
+                  placeholder="Enter your Active Directory password"
+                  className="w-full h-11 pl-3.5 pr-10 text-sm text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB] focus:border-[#2563EB]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute inset-y-0 right-0 px-3 flex items-center text-slate-500 hover:text-slate-800"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full h-11 px-4 bg-[#0B0B14] hover:bg-[#19192B] text-white text-sm font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              <Building className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{submitting ? 'Authenticating Directory...' : 'Sign In with Active Directory'}</span>
+            </button>
+          </form>
         ) : (
           <form onSubmit={(e) => void handleBiometricLogin(e, targetPortal)} className="mt-5 space-y-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Username or Email <span className="text-slate-400 font-normal">(optional for passkey autofill)</span>
+                Email or Username <span className="text-slate-400 font-normal">(optional for passkey autofill)</span>
               </label>
               <input
                 type="text"
@@ -423,7 +645,8 @@ export function AuthView({
             </a>
           </nav>
 
-          <div className="shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton compact />
             <button
               type="button"
               onClick={() => jumpToStaffPortal(staffMode === 'register' ? 'signin' : 'register')}
@@ -529,14 +752,114 @@ export function AuthView({
                   {staffMode === 'signin' ? (
                     <div className="mt-5">
                       {renderSignInForm('STAFF')}
-                      <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
+                      <div className="mt-5 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
                         <span>Do not have a staff account yet?</span>
+                        <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActivationEmail(username.includes('@') ? username : '');
+                              switchStaffMode('activate');
+                            }}
+                            className="font-medium text-slate-600 hover:text-[#2563EB] hover:underline whitespace-nowrap"
+                          >
+                            Verify OTP
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => switchStaffMode('register')}
+                            className="font-semibold text-[#2563EB] hover:underline whitespace-nowrap"
+                          >
+                            Create Account
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : staffMode === 'activate' ? (
+                    <div className="mt-5 space-y-4">
+                      <div className="rounded-lg bg-indigo-50 border border-indigo-200 p-3.5 text-xs text-indigo-950 flex items-start gap-2.5">
+                        <MailCheck className="w-4 h-4 text-[#2563EB] shrink-0 mt-0.5" aria-hidden="true" />
+                        <div>
+                          <div className="font-semibold">Account Activation Required</div>
+                          <p className="mt-0.5 text-indigo-900/90">
+                            Enter the 6-digit OTP code sent to your email/SMS or open your activation mail link before logging into the dashboard.
+                          </p>
+                        </div>
+                      </div>
+
+                      {previewOtp && (
+                        <div className="rounded-lg bg-amber-50 border border-amber-300 p-3.5 text-xs text-amber-950">
+                          <span className="font-semibold">Preview Mode OTP (Mail/SMS gateway unset):</span>{' '}
+                          <span className="font-mono text-sm font-bold tracking-widest text-amber-900">{previewOtp}</span>
+                        </div>
+                      )}
+
+                      {successNotice && (
+                        <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-3.5 text-sm text-emerald-900 flex items-start gap-2.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
+                          <span>{successNotice}</span>
+                        </div>
+                      )}
+
+                      {error && (
+                        <div className="rounded-lg bg-red-50 border border-red-200 p-3.5 text-sm text-red-800">{error}</div>
+                      )}
+
+                      <form onSubmit={handleVerifyActivation} className="space-y-3.5">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">Registered Email</label>
+                          <input
+                            type="email"
+                            required
+                            spellCheck={false}
+                            value={activationEmail}
+                            onChange={(e) => setActivationEmail(e.target.value)}
+                            placeholder="name@lubagahospital.org"
+                            className="w-full h-10 px-3 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">6-Digit Activation OTP Code</label>
+                          <input
+                            type="text"
+                            required
+                            maxLength={6}
+                            inputMode="numeric"
+                            spellCheck={false}
+                            value={activationOtp}
+                            onChange={(e) => setActivationOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                            placeholder="Enter 6-digit OTP"
+                            className="w-full h-11 px-3 text-base font-mono tracking-[0.3em] text-center text-slate-900 placeholder:text-slate-400 placeholder:tracking-normal placeholder:text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                          />
+                        </div>
+
+                        <button
+                          type="submit"
+                          disabled={submitting || activationOtp.length < 6}
+                          className="w-full h-11 px-4 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                        >
+                          <MailCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          <span>{submitting ? 'Verifying OTP...' : 'Verify & Activate Account'}</span>
+                        </button>
+                      </form>
+
+                      <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
                         <button
                           type="button"
-                          onClick={() => switchStaffMode('register')}
-                          className="font-semibold text-[#2563EB] hover:underline whitespace-nowrap"
+                          disabled={resendingOtp}
+                          onClick={() => void handleResendOtp()}
+                          className="inline-flex items-center gap-1.5 font-semibold text-[#2563EB] hover:underline disabled:opacity-50"
                         >
-                          Create Account
+                          <RefreshCw className={`w-3.5 h-3.5 ${resendingOtp ? 'animate-spin' : ''}`} aria-hidden="true" />
+                          <span>{resendingOtp ? 'Sending...' : 'Resend OTP'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => switchStaffMode('signin')}
+                          className="font-medium text-slate-600 hover:text-slate-900 hover:underline"
+                        >
+                          Back to Sign In
                         </button>
                       </div>
                     </div>
@@ -563,26 +886,26 @@ export function AuthView({
                       <form onSubmit={handleStaffRegister} className="space-y-3.5">
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                           <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">Staff Number</label>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">First Name</label>
                             <input
                               type="text"
                               required
                               spellCheck={false}
-                              placeholder="e.g., LUB-MED-104"
-                              value={registerForm.staff_number}
-                              onChange={(e) => setRegisterForm({ ...registerForm, staff_number: e.target.value })}
+                              placeholder="First name"
+                              value={registerForm.first_name}
+                              onChange={(e) => setRegisterForm({ ...registerForm, first_name: e.target.value })}
                               className="w-full h-10 px-3 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                             />
                           </div>
                           <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">Last Name</label>
                             <input
                               type="text"
                               required
                               spellCheck={false}
-                              placeholder="Full legal name"
-                              value={registerForm.full_name}
-                              onChange={(e) => setRegisterForm({ ...registerForm, full_name: e.target.value })}
+                              placeholder="Last name"
+                              value={registerForm.last_name}
+                              onChange={(e) => setRegisterForm({ ...registerForm, last_name: e.target.value })}
                               className="w-full h-10 px-3 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                             />
                           </div>
@@ -590,73 +913,80 @@ export function AuthView({
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                           <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">Department</label>
-                            <select
-                              required
-                              spellCheck={false}
-                              disabled={loadingStatus && !setupStatus}
-                              value={registerForm.department_id}
-                              onChange={(e) => setRegisterForm({ ...registerForm, department_id: e.target.value })}
-                              className="w-full h-10 px-3 text-sm text-slate-900 border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
-                            >
-                              {!setupStatus && <option value="">Loading departments...</option>}
-                              {setupStatus?.departments.map((dept) => (
-                                <option key={dept.id} value={dept.id}>
-                                  {dept.name}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">Job Title</label>
-                            <input
-                              type="text"
-                              required
-                              spellCheck={false}
-                              placeholder="e.g., Nursing Officer"
-                              value={registerForm.job_title}
-                              onChange={(e) => setRegisterForm({ ...registerForm, job_title: e.target.value })}
-                              className="w-full h-10 px-3 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">Official Email</label>
-                            <input
-                              type="email"
-                              required
-                              placeholder="name@lubagahospital.org"
-                              value={registerForm.email}
-                              onChange={(e) => setRegisterForm({ ...registerForm, email: e.target.value })}
-                              className="w-full h-10 px-3 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">Telephone</label>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">Phone Number</label>
                             <input
                               type="tel"
                               required
+                              spellCheck={false}
                               placeholder="+256 7XX XXX XXX"
                               value={registerForm.telephone}
                               onChange={(e) => setRegisterForm({ ...registerForm, telephone: e.target.value })}
                               className="w-full h-10 px-3 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                             />
                           </div>
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                              Service Element / Department
+                            </label>
+                            {!registerForm.useCustomServiceElement ? (
+                              <select
+                                required
+                                spellCheck={false}
+                                disabled={loadingStatus && !setupStatus}
+                                value={registerForm.department_id}
+                                onChange={(e) => {
+                                  if (e.target.value === '__custom__') {
+                                    setRegisterForm({ ...registerForm, useCustomServiceElement: true });
+                                  } else {
+                                    setRegisterForm({ ...registerForm, department_id: e.target.value });
+                                  }
+                                }}
+                                className="w-full h-10 px-3 text-sm text-slate-900 border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                              >
+                                {!setupStatus && <option value="">Loading departments...</option>}
+                                {setupStatus?.departments.map((dept) => (
+                                  <option key={dept.id} value={dept.id}>
+                                    {dept.name}
+                                  </option>
+                                ))}
+                                <option value="__custom__">+ Other / Custom Service Element</option>
+                              </select>
+                            ) : (
+                              <div className="flex gap-1.5">
+                                <input
+                                  type="text"
+                                  required
+                                  spellCheck={false}
+                                  placeholder="Enter Service Element or Dept"
+                                  value={registerForm.service_element}
+                                  onChange={(e) => setRegisterForm({ ...registerForm, service_element: e.target.value })}
+                                  className="w-full h-10 px-3 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setRegisterForm({ ...registerForm, useCustomServiceElement: false, service_element: '' })
+                                  }
+                                  className="px-2.5 h-10 text-xs font-medium text-slate-600 border border-slate-300 rounded-lg hover:bg-slate-50 shrink-0"
+                                >
+                                  List
+                                </button>
+                              </div>
+                            )}
+                          </div>
                         </div>
 
                         <div>
                           <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            Username <span className="text-slate-400 font-normal">(any name or characters you prefer)</span>
+                            Email Address <span className="text-slate-400 font-normal">(for activation OTP &amp; mail)</span>
                           </label>
                           <input
-                            type="text"
+                            type="email"
                             required
                             spellCheck={false}
-                            placeholder="Enter preferred username"
-                            value={registerForm.username}
-                            onChange={(e) => setRegisterForm({ ...registerForm, username: e.target.value })}
+                            placeholder="name@lubagahospital.org"
+                            value={registerForm.email}
+                            onChange={(e) => setRegisterForm({ ...registerForm, email: e.target.value })}
                             className="w-full h-10 px-3 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                           />
                         </div>
@@ -987,6 +1317,7 @@ export function AuthView({
           <div>IT Equipment Requisition, Issuance &amp; Accountability Desk</div>
         </div>
       </footer>
+      <OfflineIndicator />
     </div>
   );
 }

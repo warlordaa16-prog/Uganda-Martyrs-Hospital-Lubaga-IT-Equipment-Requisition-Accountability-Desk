@@ -1,7 +1,13 @@
 import express from 'express';
+import { getActiveDirectoryConfig, testActiveDirectoryConnection } from '../ad.ts';
 import { db, getMysqlSchemaSql, getSetting } from '../db.ts';
 import { sweepExpirationsAndOverdue } from '../lifecycle.ts';
-import { createNotification, deliverNotificationEmail, notifyAllAdmins } from '../mailer.ts';
+import {
+  createNotification,
+  deliverNotificationEmail,
+  isSmsConfigured,
+  notifyAllAdmins,
+} from '../mailer.ts';
 import {
   type AuthenticatedRequest,
   getClientIp,
@@ -110,8 +116,51 @@ router.get('/dashboard', (_req, res) => {
     LIMIT 10
   `).all();
 
+  const tatExceededCount = (
+    db.prepare(`
+      SELECT COUNT(DISTINCT r.id) AS cnt
+      FROM requisitions r
+      JOIN issuances i ON i.requisition_id = r.id
+      LEFT JOIN returns ret ON ret.issuance_id = i.id
+      WHERE ret.tat_exceeded = 1
+         OR (i.status = 'OUTSTANDING' AND ((julianday('now') - julianday(replace(replace(i.issued_at, 'T', ' '), 'Z', ''))) * 24.0) > 24.0)
+    `).get() as { cnt: number }
+  ).cnt;
+
+  const categoryStock = db.prepare(`
+    SELECT c.id, c.name, c.code_prefix, c.description,
+           COUNT(eu.id) AS total_units,
+           SUM(CASE WHEN eu.status = 'AVAILABLE' THEN 1 ELSE 0 END) AS available_units,
+           SUM(CASE WHEN eu.status = 'RESERVED' THEN 1 ELSE 0 END) AS reserved_units,
+           SUM(CASE WHEN eu.status = 'BORROWED' THEN 1 ELSE 0 END) AS borrowed_units
+    FROM equipment_categories c
+    LEFT JOIN equipment e ON e.category_id = c.id AND e.is_active = 1
+    LEFT JOIN equipment_units eu ON eu.equipment_id = e.id AND eu.status NOT IN ('RETIRED', 'LOST')
+    WHERE c.is_active = 1
+    GROUP BY c.id
+    ORDER BY c.name ASC
+  `).all();
+
+  const pendingBookingRequests = db.prepare(`
+    SELECT r.id, r.requisition_number, r.purpose, r.booking_mode, r.scheduled_at,
+           r.required_date, r.expected_return_date, r.created_at,
+           s.full_name AS staff_name, s.staff_number, s.telephone AS staff_phone, s.email AS staff_email,
+           d.name AS department_name,
+           GROUP_CONCAT(e.name || ' (x' || ri.quantity_requested || ')', ', ') AS items_summary
+    FROM requisitions r
+    JOIN users s ON s.id = r.staff_id
+    JOIN departments d ON d.id = r.department_id
+    LEFT JOIN requisition_items ri ON ri.requisition_id = r.id
+    LEFT JOIN equipment e ON e.id = ri.equipment_id
+    WHERE r.status = 'PENDING'
+    GROUP BY r.id
+    ORDER BY r.created_at ASC
+    LIMIT 10
+  `).all();
+
   const recentRequisitions = db.prepare(`
-    SELECT r.id, r.requisition_number, r.status, r.required_date, r.expected_return_date, r.created_at,
+    SELECT r.id, r.requisition_number, r.status, r.booking_mode, r.scheduled_at,
+           r.required_date, r.expected_return_date, r.created_at,
            s.full_name AS staff_name, d.name AS department_name,
            GROUP_CONCAT(e.name || ' (x' || ri.quantity_requested || ')', ', ') AS items_summary
     FROM requisitions r
@@ -134,7 +183,10 @@ router.get('/dashboard', (_req, res) => {
       maintenanceUnits: unitCounts.maintenance_units || 0,
       damagedUnits: unitCounts.damaged_units || 0,
       pendingRequisitions,
+      tatExceededCount,
     },
+    categoryStock,
+    pendingBookingRequests,
     charts: {
       statusDistribution,
       borrowingTrends,
@@ -645,6 +697,29 @@ router.put('/equipment/:id', (req: AuthenticatedRequest, res) => {
   }
 });
 
+router.patch('/equipment/:id/toggle-active', (req: AuthenticatedRequest, res) => {
+  const id = Number(req.params.id);
+  const existing = db.prepare('SELECT id, name, is_active FROM equipment WHERE id = ?').get(id) as
+    | { id: number; name: string; is_active: number }
+    | undefined;
+  if (!existing) {
+    res.status(404).json({ error: 'Equipment item not found.' });
+    return;
+  }
+  const nextActive = typeof req.body?.is_active === 'boolean' ? (req.body.is_active ? 1 : 0) : existing.is_active === 1 ? 0 : 1;
+  db.prepare("UPDATE equipment SET is_active = ?, updated_at = datetime('now') WHERE id = ?").run(nextActive, id);
+
+  logAudit({
+    userId: req.user!.id,
+    action: nextActive === 1 ? 'EQUIPMENT_ITEM_ENABLED' : 'EQUIPMENT_ITEM_DISABLED',
+    entityType: 'equipment',
+    entityId: id,
+    description: `${nextActive === 1 ? 'Enabled' : 'Disabled'} equipment item "${existing.name}".`,
+    ipAddress: getClientIp(req),
+  });
+  res.json({ ok: true, is_active: nextActive });
+});
+
 function generateNextAssetCodes(prefix: string, count: number): string[] {
   const existing = db.prepare('SELECT asset_code FROM equipment_units WHERE asset_code LIKE ?').all(`${prefix}-%`) as Array<{
     asset_code: string;
@@ -857,11 +932,37 @@ router.get('/requisitions', (req, res) => {
     WHERE resv.requisition_id = ?
   `);
 
-  const requisitions = rows.map((r) => ({
-    ...r,
-    items: itemStmt.all(r.id),
-    reservations: resvStmt.all(r.id),
-  }));
+  const issStmt = db.prepare(`
+    SELECT i.*, eu.asset_code, e.name AS equipment_name,
+           s.full_name AS borrower_name,
+           ret.returned_at, ret.condition_on_return, ret.returned_by_name, ret.remarks AS return_remarks,
+           ret.tat_hours AS stored_tat_hours, ret.tat_exceeded AS stored_tat_exceeded,
+           CASE
+             WHEN ret.id IS NOT NULL AND ret.tat_hours IS NOT NULL THEN ret.tat_hours
+             ELSE ROUND((julianday('now') - julianday(replace(replace(i.issued_at, 'T', ' '), 'Z', ''))) * 24.0, 2)
+           END AS tat_hours
+    FROM issuances i
+    JOIN equipment_units eu ON eu.id = i.equipment_unit_id
+    JOIN equipment e ON e.id = eu.equipment_id
+    JOIN users s ON s.id = i.staff_id
+    LEFT JOIN returns ret ON ret.issuance_id = i.id
+    WHERE i.requisition_id = ?
+    ORDER BY i.issued_at DESC
+  `);
+
+  const requisitions = rows.map((r) => {
+    const issuances = issStmt.all(r.id) as Array<Record<string, unknown>>;
+    const maxTatHours = issuances.reduce((acc, iss) => Math.max(acc, Number(iss.tat_hours || 0)), 0);
+    const tatExceeded = issuances.some((iss) => Number(iss.stored_tat_exceeded || 0) === 1 || Number(iss.tat_hours || 0) > 24);
+    return {
+      ...r,
+      items: itemStmt.all(r.id),
+      reservations: resvStmt.all(r.id),
+      issuances,
+      max_tat_hours: Number(maxTatHours.toFixed(1)),
+      tat_exceeded: tatExceeded,
+    };
+  });
 
   res.json({ requisitions });
 });
@@ -956,7 +1057,7 @@ router.post('/requisitions/:id/approve', (req: AuthenticatedRequest, res) => {
         action: 'REQUISITION_APPROVED',
         entityType: 'requisition',
         entityId: reqId,
-        description: `Approved ${requisition.requisition_number} for ${requisition.staff_name}. Reserved units: ${allocatedCodes.join(', ')} (expires ${expiresAt}).`,
+        description: `Accepted ${requisition.requisition_number} for ${requisition.staff_name}. Reserved units: ${allocatedCodes.join(', ')} (expires ${expiresAt}).`,
         ipAddress: ip,
       });
 
@@ -971,11 +1072,12 @@ router.post('/requisitions/:id/approve', (req: AuthenticatedRequest, res) => {
     void createNotification({
       userId: result.staffId,
       type: 'REQUISITION_APPROVED',
-      title: `Requisition Approved: ${result.requisitionNumber}`,
-      message: `Your requisition ${result.requisitionNumber} has been approved. Allocated unit(s): ${result.allocatedCodes.join(', ')}. Please collect from the IT Department within ${expiryHours} hours.`,
+      title: `Booking Request Accepted: ${result.requisitionNumber}`,
+      message: `Your booking request ${result.requisitionNumber} has been accepted by IT. Allocated asset(s): ${result.allocatedCodes.join(', ')}. Ready for collection/issuance.`,
       relatedEntityType: 'requisition',
       relatedEntityId: reqId,
       sendEmail: true,
+      sendSms: true,
     });
 
     res.json({ ok: true, ...result });
@@ -1037,11 +1139,12 @@ router.post('/requisitions/:id/reject', (req: AuthenticatedRequest, res) => {
   void createNotification({
     userId: requisition.staff_id,
     type: 'REQUISITION_REJECTED',
-    title: `Requisition Rejected: ${requisition.requisition_number}`,
-    message: `Your requisition ${requisition.requisition_number} was not approved. Reason: ${reason}`,
+    title: `Booking Request Rejected: ${requisition.requisition_number}`,
+    message: `Your booking request ${requisition.requisition_number} was rejected by IT. Reason: ${reason}`,
     relatedEntityType: 'requisition',
     relatedEntityId: reqId,
     sendEmail: true,
+    sendSms: true,
   });
 
   res.json({ ok: true });
@@ -1188,12 +1291,30 @@ router.post('/reservations/:id/release', (req: AuthenticatedRequest, res) => {
 
 router.post('/issuances', (req: AuthenticatedRequest, res) => {
   sweepExpirationsAndOverdue(true);
-  const { reservation_id, condition_at_issuance, accessories_handed_over, remarks } = req.body || {};
+  const {
+    reservation_id,
+    issued_at,
+    issued_to_staff_id,
+    issued_to_name,
+    condition_at_issuance,
+    accessories_handed_over,
+    remarks,
+  } = req.body || {};
   const reservationId = Number(reservation_id);
 
   if (!reservationId) {
     res.status(400).json({ error: 'Reservation ID is required to issue equipment.' });
     return;
+  }
+
+  let effectiveIssuedAt = new Date().toISOString().replace('T', ' ').slice(0, 19);
+  if (issued_at && String(issued_at).trim()) {
+    const parsed = new Date(String(issued_at).trim());
+    if (Number.isNaN(parsed.getTime())) {
+      res.status(400).json({ error: 'Date and Time of Issue must be a valid timestamp.' });
+      return;
+    }
+    effectiveIssuedAt = parsed.toISOString().replace('T', ' ').slice(0, 19);
   }
 
   const ip = getClientIp(req);
@@ -1235,6 +1356,25 @@ router.post('/issuances', (req: AuthenticatedRequest, res) => {
       if (!['APPROVED', 'PARTIALLY_ISSUED'].includes(resv.req_status)) throw new Error('REQ_NOT_APPROVED');
       if (resv.unit_status !== 'RESERVED') throw new Error('UNIT_NOT_RESERVED');
 
+      let recipientStaffId: number | null = resv.staff_id;
+      let recipientName = resv.staff_name;
+
+      const selectedStaffId = issued_to_staff_id ? Number(issued_to_staff_id) : null;
+      const typedName = String(issued_to_name || '').trim();
+
+      if (selectedStaffId) {
+        const picked = db.prepare('SELECT id, full_name FROM users WHERE id = ? AND is_active = 1').get(selectedStaffId) as
+          | { id: number; full_name: string }
+          | undefined;
+        if (!picked) {
+          throw new Error('INVALID_RECIPIENT');
+        }
+        recipientStaffId = picked.id;
+        recipientName = typedName || picked.full_name;
+      } else if (typedName) {
+        recipientName = typedName;
+      }
+
       const seqRow = db.prepare('SELECT COUNT(*) + 1 AS next_seq FROM issuances').get() as { next_seq: number };
       const issuanceNumber = `ISS-${year}-${String(seqRow.next_seq).padStart(4, '0')}`;
       const cond = String(condition_at_issuance || 'GOOD').trim();
@@ -1242,9 +1382,9 @@ router.post('/issuances', (req: AuthenticatedRequest, res) => {
       const issRes = db.prepare(`
         INSERT INTO issuances (
           issuance_number, reservation_id, requisition_id, equipment_unit_id,
-          staff_id, issued_by, expected_return_date, condition_at_issuance,
-          accessories_handed_over, remarks, status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OUTSTANDING')
+          staff_id, issued_by, issued_at, issued_to_staff_id, issued_to_name,
+          expected_return_date, condition_at_issuance, accessories_handed_over, remarks, status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OUTSTANDING')
       `).run(
         issuanceNumber,
         resv.id,
@@ -1252,6 +1392,9 @@ router.post('/issuances', (req: AuthenticatedRequest, res) => {
         resv.equipment_unit_id,
         resv.staff_id,
         req.user!.id,
+        effectiveIssuedAt,
+        recipientStaffId,
+        recipientName,
         resv.expected_return_date,
         cond,
         String(accessories_handed_over || '').trim(),
@@ -1277,7 +1420,7 @@ router.post('/issuances', (req: AuthenticatedRequest, res) => {
         action: 'EQUIPMENT_ISSUED',
         entityType: 'issuance',
         entityId: Number(issRes.lastInsertRowid),
-        description: `Issued ${resv.asset_code} (${resv.equipment_name}) to ${resv.staff_name} under ${issuanceNumber}. Expected return: ${resv.expected_return_date}.`,
+        description: `Issued ${resv.asset_code} (${resv.equipment_name}) to ${recipientName} at ${effectiveIssuedAt} under ${issuanceNumber}.`,
         ipAddress: ip,
       });
 
@@ -1285,26 +1428,46 @@ router.post('/issuances', (req: AuthenticatedRequest, res) => {
         issuanceId: Number(issRes.lastInsertRowid),
         issuanceNumber,
         staffId: resv.staff_id,
+        recipientStaffId,
+        recipientName,
+        issuedAt: effectiveIssuedAt,
         assetCode: resv.asset_code,
         equipmentName: resv.equipment_name,
         expectedReturnDate: resv.expected_return_date,
       };
     }).immediate();
 
+    const message = `${issued.equipmentName} (${issued.assetCode}) has been received from IT by ${issued.recipientName} on ${issued.issuedAt} (${issued.issuanceNumber}). Expected return date: ${issued.expectedReturnDate}.`;
+
     void createNotification({
       userId: issued.staffId,
       type: 'EQUIPMENT_ISSUED',
-      title: `Equipment Issued: ${issued.assetCode}`,
-      message: `${issued.equipmentName} (${issued.assetCode}) has been physically issued to you (${issued.issuanceNumber}). Expected return date: ${issued.expectedReturnDate}.`,
+      title: `Equipment Receipt Confirmed: ${issued.assetCode}`,
+      message,
       relatedEntityType: 'issuance',
       relatedEntityId: issued.issuanceId,
       sendEmail: true,
+      sendSms: true,
     });
+
+    if (issued.recipientStaffId && issued.recipientStaffId !== issued.staffId) {
+      void createNotification({
+        userId: issued.recipientStaffId,
+        type: 'EQUIPMENT_ISSUED',
+        title: `Equipment Receipt Confirmed: ${issued.assetCode}`,
+        message,
+        relatedEntityType: 'issuance',
+        relatedEntityId: issued.issuanceId,
+        sendEmail: true,
+        sendSms: true,
+      });
+    }
 
     res.status(201).json({ ok: true, ...issued });
   } catch (err) {
     const msg = err instanceof Error ? err.message : '';
     if (msg === 'NOT_FOUND') res.status(404).json({ error: 'Reservation not found.' });
+    else if (msg === 'INVALID_RECIPIENT') res.status(400).json({ error: 'Selected recipient user was not found or is inactive.' });
     else if (msg === 'RESERVATION_EXPIRED') res.status(409).json({ error: 'Reservation has expired and cannot be issued.' });
     else if (msg.startsWith('RESERVATION_')) res.status(409).json({ error: 'Equipment has already been issued or released.' });
     else res.status(409).json({ error: 'Cannot issue equipment: reservation or unit state is invalid.' });
@@ -1324,8 +1487,10 @@ router.get('/issuances', (req, res) => {
            s.full_name AS borrower_name, s.staff_number, s.telephone AS borrower_phone,
            d.name AS department_name, issuer.full_name AS issued_by_name,
            ret.returned_at, ret.condition_on_return, ret.damage_description, ret.missing_accessories,
+           ret.returned_by_name, ret.acknowledged_return, ret.tat_hours, ret.tat_exceeded,
            receiver.full_name AS received_by_name,
-           CAST(julianday(date('now', 'localtime')) - julianday(date(i.expected_return_date)) AS INTEGER) AS days_overdue
+           CAST(julianday(date('now', 'localtime')) - julianday(date(i.expected_return_date)) AS INTEGER) AS days_overdue,
+           ROUND((julianday('now') - julianday(replace(replace(i.issued_at, 'T', ' '), 'Z', ''))) * 24.0, 2) AS elapsed_hours
     FROM issuances i
     JOIN equipment_units u ON u.id = i.equipment_unit_id
     JOIN equipment e ON e.id = u.equipment_id
@@ -1344,7 +1509,7 @@ router.get('/issuances', (req, res) => {
 
   const filtered = search
     ? rows.filter((r) => {
-        const hay = `${r.asset_code} ${r.equipment_name} ${r.borrower_name} ${r.staff_number} ${r.department_name} ${r.requisition_number} ${r.issuance_number}`.toLowerCase();
+        const hay = `${r.asset_code} ${r.equipment_name} ${r.borrower_name} ${r.issued_to_name || ''} ${r.staff_number} ${r.department_name} ${r.requisition_number} ${r.issuance_number}`.toLowerCase();
         return hay.includes(search);
       })
     : rows;
@@ -1352,10 +1517,32 @@ router.get('/issuances', (req, res) => {
   res.json({ issuances: filtered });
 });
 
+function parseTimestampMs(raw: string): number {
+  const s = String(raw || '').trim();
+  if (!s) return Date.now();
+  const normalized = s.includes('T') ? s : `${s.replace(' ', 'T')}Z`;
+  const parsed = Date.parse(normalized);
+  return Number.isNaN(parsed) ? Date.now() : parsed;
+}
+
 router.post('/returns', (req: AuthenticatedRequest, res) => {
-  const { issuance_id, condition_on_return, missing_accessories, damage_description, remarks } = req.body || {};
+  const {
+    issuance_id,
+    acknowledge_return,
+    returned_by_name,
+    condition_on_return,
+    missing_accessories,
+    damage_description,
+    remarks,
+  } = req.body || {};
   const issuanceId = Number(issuance_id);
-  const condition = String(condition_on_return || '').trim();
+  const condition = String(condition_on_return || 'GOOD').trim();
+  const acknowledged = acknowledge_return === true || acknowledge_return === 1 || acknowledge_return === 'true';
+
+  if (!acknowledged) {
+    res.status(400).json({ error: 'You must check the acknowledgment box confirming physical return of the equipment.' });
+    return;
+  }
 
   if (!issuanceId || !['GOOD', 'FAIR', 'DAMAGED', 'NEEDS_MAINTENANCE'].includes(condition)) {
     res.status(400).json({ error: 'Valid issuance ID and return condition (GOOD, FAIR, DAMAGED, NEEDS_MAINTENANCE) are required.' });
@@ -1385,6 +1572,8 @@ router.post('/returns', (req: AuthenticatedRequest, res) => {
             requisition_id: number;
             equipment_unit_id: number;
             staff_id: number;
+            issued_at: string;
+            issued_to_name: string;
             status: string;
             asset_code: string;
             equipment_name: string;
@@ -1408,20 +1597,32 @@ router.post('/returns', (req: AuthenticatedRequest, res) => {
       const nextPhysicalCondition =
         condition === 'DAMAGED' ? 'POOR' : condition === 'FAIR' ? 'FAIR' : condition === 'NEEDS_MAINTENANCE' ? 'FAIR' : 'GOOD';
 
+      const returnedAtStr = new Date().toISOString().replace('T', ' ').slice(0, 19);
+      const issuedMs = parseTimestampMs(iss.issued_at);
+      const returnedMs = parseTimestampMs(returnedAtStr);
+      const tatHours = Math.max(0, Number(((returnedMs - issuedMs) / 3600000).toFixed(2)));
+      const tatExceeded = tatHours > 24 ? 1 : 0;
+      const cleanReturnedBy = String(returned_by_name || '').trim() || iss.issued_to_name || iss.borrower_name;
+
       const retInsert = db.prepare(`
         INSERT INTO returns (
-          issuance_id, equipment_unit_id, returned_by_staff_id, received_by,
-          condition_on_return, missing_accessories, damage_description, remarks
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          issuance_id, equipment_unit_id, returned_by_staff_id, returned_by_name, received_by,
+          returned_at, acknowledged_return, condition_on_return, missing_accessories,
+          damage_description, remarks, tat_hours, tat_exceeded
+        ) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)
       `).run(
         issuanceId,
         iss.equipment_unit_id,
         iss.staff_id,
+        cleanReturnedBy,
         req.user!.id,
+        returnedAtStr,
         condition,
         String(missing_accessories || '').trim(),
         String(damage_description || '').trim(),
-        String(remarks || '').trim()
+        String(remarks || '').trim(),
+        tatHours,
+        tatExceeded
       );
 
       db.prepare("UPDATE issuances SET status = 'RETURNED' WHERE id = ?").run(issuanceId);
@@ -1451,7 +1652,7 @@ router.post('/returns', (req: AuthenticatedRequest, res) => {
         action: 'EQUIPMENT_RETURNED',
         entityType: 'return',
         entityId: Number(retInsert.lastInsertRowid),
-        description: `Confirmed return of ${iss.asset_code} (${iss.equipment_name}) from ${iss.borrower_name}. Condition: ${condition}; unit status -> ${nextUnitStatus}.`,
+        description: `Confirmed return of ${iss.asset_code} (${iss.equipment_name}) returned by ${cleanReturnedBy}. Condition: ${condition}; TAT: ${tatHours}h${tatExceeded ? ' (>24h exceeded)' : ''}.`,
         ipAddress: ip,
       });
 
@@ -1462,6 +1663,9 @@ router.post('/returns', (req: AuthenticatedRequest, res) => {
         equipmentName: iss.equipment_name,
         nextUnitStatus,
         condition,
+        returnedByName: cleanReturnedBy,
+        tatHours,
+        tatExceeded: tatExceeded === 1,
       };
     }).immediate();
 
@@ -1469,10 +1673,11 @@ router.post('/returns', (req: AuthenticatedRequest, res) => {
       userId: retResult.staffId,
       type: retResult.condition === 'DAMAGED' ? 'EQUIPMENT_DAMAGED' : 'EQUIPMENT_RETURNED',
       title: `Equipment Return Confirmed: ${retResult.assetCode}`,
-      message: `IT Department has confirmed physical return of ${retResult.equipmentName} (${retResult.assetCode}). Condition recorded: ${retResult.condition}.`,
+      message: `IT Department has acknowledged physical return of ${retResult.equipmentName} (${retResult.assetCode}) from ${retResult.returnedByName}. Condition: ${retResult.condition}. Turnaround time: ${retResult.tatHours} hrs.`,
       relatedEntityType: 'return',
       relatedEntityId: retResult.returnId,
       sendEmail: true,
+      sendSms: true,
     });
 
     if (retResult.condition === 'DAMAGED' || retResult.condition === 'NEEDS_MAINTENANCE') {
@@ -1496,6 +1701,30 @@ router.post('/returns', (req: AuthenticatedRequest, res) => {
 });
 
 // ======================== REPORTS & CSV/EXCEL EXPORTS ========================
+
+function buildBarSummaryFromRows(
+  rows: Array<Record<string, unknown>>,
+  groupKey: string,
+  title: string,
+  label: string,
+  valueKey?: string
+) {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    const key = String(row[groupKey] || 'Unspecified');
+    const inc = valueKey ? Number(row[valueKey] || 0) : 1;
+    counts.set(key, (counts.get(key) || 0) + inc);
+  }
+  const sorted = Array.from(counts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 12);
+  return {
+    title,
+    label,
+    labels: sorted.map(([k]) => k),
+    values: sorted.map(([, v]) => v),
+  };
+}
 
 function queryReportData(params: {
   reportType: string;
@@ -1551,7 +1780,7 @@ function queryReportData(params: {
       JOIN equipment_categories c ON c.id = e.category_id
       ${where}
       ORDER BY u.asset_code ASC
-    `).all(...args);
+    `).all(...args) as Array<Record<string, unknown>>;
 
     return {
       columns: [
@@ -1567,6 +1796,7 @@ function queryReportData(params: {
         'acquisition_date',
       ],
       rows,
+      chartSummary: buildBarSummaryFromRows(rows, 'category_name', 'Units by Equipment Category', 'Physical Units'),
     };
   }
 
@@ -1599,7 +1829,7 @@ function queryReportData(params: {
       ${where}
       GROUP BY d.id
       ORDER BY total_issuances DESC, d.name ASC
-    `).all(...args);
+    `).all(...args) as Array<Record<string, unknown>>;
 
     return {
       columns: [
@@ -1611,6 +1841,7 @@ function queryReportData(params: {
         'overdue_items',
       ],
       rows,
+      chartSummary: buildBarSummaryFromRows(rows, 'department_code', 'Equipment Issuances by Department', 'Issuances', 'total_issuances'),
     };
   }
 
@@ -1637,7 +1868,7 @@ function queryReportData(params: {
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     const rows = db.prepare(`
       SELECT r.requisition_number, s.full_name AS staff_name, s.staff_number,
-             d.name AS department_name, r.status, r.required_date, r.expected_return_date,
+             d.name AS department_name, r.booking_mode, r.status, r.required_date, r.expected_return_date,
              reviewer.full_name AS reviewed_by, r.reviewed_at, r.rejection_reason, r.created_at
       FROM requisitions r
       JOIN users s ON s.id = r.staff_id
@@ -1645,7 +1876,7 @@ function queryReportData(params: {
       LEFT JOIN users reviewer ON reviewer.id = r.reviewed_by
       ${where}
       ORDER BY r.created_at DESC
-    `).all(...args);
+    `).all(...args) as Array<Record<string, unknown>>;
 
     return {
       columns: [
@@ -1653,6 +1884,7 @@ function queryReportData(params: {
         'staff_name',
         'staff_number',
         'department_name',
+        'booking_mode',
         'status',
         'required_date',
         'expected_return_date',
@@ -1662,6 +1894,72 @@ function queryReportData(params: {
         'created_at',
       ],
       rows,
+      chartSummary: buildBarSummaryFromRows(rows, 'status', 'Booking Requests by Status', 'Requests'),
+    };
+  }
+
+  // Turnaround Time (TAT > 24hrs) report
+  if (reportType === 'tat_turnaround') {
+    const conditions: string[] = [];
+    const args: unknown[] = [];
+    if (dateFrom) {
+      conditions.push('date(i.issued_at) >= date(?)');
+      args.push(dateFrom);
+    }
+    if (dateTo) {
+      conditions.push('date(i.issued_at) <= date(?)');
+      args.push(dateTo);
+    }
+    if (departmentId) {
+      conditions.push('s.department_id = ?');
+      args.push(departmentId);
+    }
+    if (staffId) {
+      conditions.push('i.staff_id = ?');
+      args.push(staffId);
+    }
+    const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+    const rows = db.prepare(`
+      SELECT i.issuance_number, req.requisition_number, u.asset_code, e.name AS equipment_name,
+             c.name AS category_name, COALESCE(NULLIF(i.issued_to_name, ''), s.full_name) AS recipient_name,
+             d.name AS department_name, i.issued_at, ret.returned_at, ret.returned_by_name,
+             CASE WHEN ret.id IS NOT NULL AND ret.tat_hours IS NOT NULL THEN ret.tat_hours
+                  ELSE ROUND((julianday('now') - julianday(replace(replace(i.issued_at, 'T', ' '), 'Z', ''))) * 24.0, 2)
+             END AS tat_hours,
+             CASE WHEN ret.tat_exceeded = 1
+                    OR (i.status = 'OUTSTANDING' AND ((julianday('now') - julianday(replace(replace(i.issued_at, 'T', ' '), 'Z', ''))) * 24.0) > 24.0)
+                  THEN 'EXCEEDED (>24h)' ELSE 'WITHIN 24H'
+             END AS tat_status,
+             i.status AS issuance_status
+      FROM issuances i
+      JOIN equipment_units u ON u.id = i.equipment_unit_id
+      JOIN equipment e ON e.id = u.equipment_id
+      JOIN equipment_categories c ON c.id = e.category_id
+      JOIN requisitions req ON req.id = i.requisition_id
+      JOIN users s ON s.id = i.staff_id
+      JOIN departments d ON d.id = s.department_id
+      LEFT JOIN returns ret ON ret.issuance_id = i.id
+      ${where}
+      ORDER BY tat_hours DESC
+    `).all(...args) as Array<Record<string, unknown>>;
+
+    return {
+      columns: [
+        'issuance_number',
+        'requisition_number',
+        'asset_code',
+        'equipment_name',
+        'recipient_name',
+        'department_name',
+        'issued_at',
+        'returned_at',
+        'returned_by_name',
+        'tat_hours',
+        'tat_status',
+        'issuance_status',
+      ],
+      rows,
+      chartSummary: buildBarSummaryFromRows(rows, 'tat_status', 'Turnaround Time Compliance (24h Window)', 'Book Requests'),
     };
   }
 
@@ -1709,9 +2007,10 @@ function queryReportData(params: {
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const rows = db.prepare(`
     SELECT i.issuance_number, req.requisition_number, u.asset_code, e.name AS equipment_name,
-           c.name AS category_name, s.full_name AS borrower_name, s.staff_number,
+           c.name AS category_name, COALESCE(NULLIF(i.issued_to_name, ''), s.full_name) AS borrower_name, s.staff_number,
            d.name AS department_name, i.issued_at, i.expected_return_date,
-           i.status AS issuance_status, ret.returned_at, ret.condition_on_return,
+           i.status AS issuance_status, ret.returned_at, ret.returned_by_name, ret.condition_on_return,
+           ret.tat_hours,
            CASE WHEN i.status = 'OUTSTANDING' AND date(i.expected_return_date) < date('now', 'localtime')
                 THEN CAST(julianday(date('now', 'localtime')) - julianday(date(i.expected_return_date)) AS INTEGER)
                 ELSE 0 END AS days_overdue
@@ -1725,7 +2024,7 @@ function queryReportData(params: {
     LEFT JOIN returns ret ON ret.issuance_id = i.id
     ${where}
     ORDER BY i.issued_at DESC
-  `).all(...args);
+  `).all(...args) as Array<Record<string, unknown>>;
 
   return {
     columns: [
@@ -1741,10 +2040,13 @@ function queryReportData(params: {
       'expected_return_date',
       'issuance_status',
       'returned_at',
+      'returned_by_name',
       'condition_on_return',
+      'tat_hours',
       'days_overdue',
     ],
     rows,
+    chartSummary: buildBarSummaryFromRows(rows, 'category_name', 'Issuances by Equipment Category', 'Issuances'),
   };
 }
 
@@ -1841,6 +2143,9 @@ router.get('/settings', (_req, res) => {
   for (const r of rows) settings[r.key] = r.value;
 
   const smtpConfigured = Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+  const smsConfigured = isSmsConfigured();
+  const adConfig = getActiveDirectoryConfig();
+
   const failedEmails = db.prepare(`
     SELECT n.id, n.title, n.message, n.email_status, n.email_error, n.created_at,
            u.email AS recipient_email, u.full_name AS recipient_name
@@ -1851,7 +2156,21 @@ router.get('/settings', (_req, res) => {
     LIMIT 50
   `).all();
 
-  res.json({ settings, smtpConfigured, failedEmails });
+  const outboundDispatches = db.prepare(`
+    SELECT id, channel, recipient, subject, body, status, error, related_entity_type, related_entity_id, created_at
+    FROM outbound_dispatches
+    ORDER BY created_at DESC, id DESC
+    LIMIT 30
+  `).all();
+
+  res.json({
+    settings,
+    smtpConfigured,
+    smsConfigured,
+    adEnabled: adConfig.enabled,
+    failedEmails,
+    outboundDispatches,
+  });
 });
 
 router.put('/settings', (req: AuthenticatedRequest, res) => {
@@ -1864,11 +2183,20 @@ router.put('/settings', (req: AuthenticatedRequest, res) => {
   const allowedKeys = [
     'hospital_name',
     'department_name',
+    'it_notification_email',
+    'it_notification_phone',
     'reservation_expiry_hours',
     'require_biometric_for_sensitive_admin',
     'return_reminder_hours',
     'max_login_attempts',
     'lockout_minutes',
+    'ad_enabled',
+    'ad_ldap_url',
+    'ad_domain',
+    'ad_base_dn',
+    'ad_auto_provision',
+    'azure_ad_tenant_id',
+    'azure_ad_client_id',
   ];
 
   const stmt = db.prepare("INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES (?, ?, datetime('now'))");
@@ -1882,11 +2210,16 @@ router.put('/settings', (req: AuthenticatedRequest, res) => {
     userId: req.user!.id,
     action: 'SETTINGS_UPDATED',
     entityType: 'settings',
-    description: 'Administrator updated system settings.',
+    description: 'Administrator updated system, notification, and Active Directory settings.',
     ipAddress: getClientIp(req),
   });
 
   res.json({ ok: true });
+});
+
+router.post('/ad/test', async (_req, res) => {
+  const result = await testActiveDirectoryConnection();
+  res.json(result);
 });
 
 router.post('/notifications/:id/retry-email', async (req: AuthenticatedRequest, res) => {

@@ -9,9 +9,17 @@ import type {
   AuthenticatorTransport,
   RegistrationResponseJSON,
 } from '@simplewebauthn/server';
+import crypto from 'crypto';
 import express from 'express';
+import { authenticateViaActiveDirectory, getActiveDirectoryConfig } from '../ad.ts';
 import { db, getSetting } from '../db.ts';
-import { notifyAllAdmins } from '../mailer.ts';
+import {
+  dispatchDirectEmail,
+  dispatchSms,
+  isSmsConfigured,
+  isSmtpConfigured,
+  notifyAllAdmins,
+} from '../mailer.ts';
 import {
   type AuthenticatedRequest,
   checkIpRateLimit,
@@ -56,12 +64,67 @@ function resolveRpAndOrigin(req: express.Request): { rpID: string; origin: strin
   };
 }
 
+function hashSha256(value: string): string {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+function generateActivationCredentials() {
+  const otp = String(crypto.randomInt(100000, 1000000));
+  const activationToken = crypto.randomBytes(24).toString('base64url');
+  const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
+  return {
+    otp,
+    otpHash: hashSha256(otp),
+    activationToken,
+    tokenHash: hashSha256(activationToken),
+    expiresAt,
+  };
+}
+
+async function dispatchActivationNotice(params: {
+  userId: number;
+  email: string;
+  telephone: string;
+  fullName: string;
+  otp: string;
+  activationToken: string;
+  origin: string;
+}): Promise<{ previewOtp?: string; emailStatus: string; smsStatus: string }> {
+  const activationUrl = `${params.origin}/?activate_token=${encodeURIComponent(params.activationToken)}&email=${encodeURIComponent(params.email)}`;
+  const subject = 'Activate Your Lubaga Hospital Asset Booking Account';
+  const body = `Your verification OTP code is: ${params.otp} (valid for 15 minutes).\n\nYou can also activate your account directly using this link:\n${activationUrl}\n\nYour account cannot access the dashboard until activation is completed.`;
+
+  const [emailRes, smsRes] = await Promise.all([
+    dispatchDirectEmail({
+      toEmail: params.email,
+      recipientName: params.fullName,
+      subject,
+      body,
+      relatedEntityType: 'user',
+      relatedEntityId: params.userId,
+    }),
+    dispatchSms({
+      toPhone: params.telephone,
+      body: `Lubaga IT Asset Desk OTP: ${params.otp}. Enter this code to activate your account (valid 15 mins).`,
+      relatedEntityType: 'user',
+      relatedEntityId: params.userId,
+    }),
+  ]);
+
+  const previewAllowed = !isSmtpConfigured() && !isSmsConfigured();
+  return {
+    previewOtp: previewAllowed ? params.otp : undefined,
+    emailStatus: emailRes.status,
+    smsStatus: smsRes.status,
+  };
+}
+
 function getUserPayload(userId: number) {
   const user = db.prepare(`
-    SELECT u.id, u.staff_number, u.full_name, u.department_id,
+    SELECT u.id, u.staff_number, u.first_name, u.last_name, u.full_name, u.department_id,
            d.name AS department_name, d.code AS department_code,
            u.job_title, u.email, u.telephone, u.username, u.role,
-           u.is_active, u.must_change_password, u.last_login_at
+           u.is_active, u.is_verified, u.auth_provider, u.must_change_password, u.last_login_at
     FROM users u
     JOIN departments d ON d.id = u.department_id
     WHERE u.id = ?
@@ -89,12 +152,16 @@ router.get('/setup-status', (_req, res) => {
   const departments = db
     .prepare('SELECT id, name, code FROM departments WHERE is_active = 1 ORDER BY name ASC')
     .all();
+  const adCfg = getActiveDirectoryConfig();
   res.json({
     initialized: row.cnt > 0,
     hasAdmin: adminRow.cnt > 0,
     hasStaff: staffRow.cnt > 0,
     totalUsers: row.cnt,
     departments,
+    adEnabled: adCfg.enabled,
+    adDomain: adCfg.domain,
+    azureAdEnabled: Boolean(adCfg.azureTenantId && adCfg.azureClientId),
   });
 });
 
@@ -218,7 +285,7 @@ router.post('/setup-admin', (req, res) => {
   }
 });
 
-router.post('/register', (req, res) => {
+router.post('/register', async (req, res) => {
   const ip = getClientIp(req);
   if (!checkIpRateLimit(ip, 15, 15 * 60 * 1000)) {
     res.status(429).json({ error: 'Too many registration attempts from this address. Please try again later.' });
@@ -227,8 +294,11 @@ router.post('/register', (req, res) => {
 
   const {
     staff_number,
+    first_name,
+    last_name,
     full_name,
     department_id,
+    service_element,
     job_title,
     email,
     telephone,
@@ -236,25 +306,67 @@ router.post('/register', (req, res) => {
     password,
   } = req.body || {};
 
-  if (!staff_number || !full_name || !department_id || !job_title || !email || !telephone || !username || !password) {
-    res.status(400).json({ error: 'All registration fields are required.' });
+  let cleanFirst = String(first_name || '').trim();
+  let cleanLast = String(last_name || '').trim();
+  const rawFull = String(full_name || '').trim();
+
+  if (!cleanFirst && rawFull) {
+    const parts = rawFull.split(/\s+/);
+    cleanFirst = parts[0] || '';
+    cleanLast = parts.slice(1).join(' ');
+  }
+
+  const cleanName = [cleanFirst, cleanLast].filter(Boolean).join(' ').trim();
+  if (!cleanFirst || !cleanLast || !email || !telephone || !password) {
+    res.status(400).json({ error: 'First name, last name, phone number, department/service element, email, and password are required.' });
     return;
   }
 
-  const cleanStaffNo = String(staff_number).trim().toUpperCase();
-  const cleanName = String(full_name).trim();
-  const deptId = Number(department_id);
-  const cleanTitle = String(job_title).trim();
+  let deptId = Number(department_id) || 0;
+  const cleanServiceElement = String(service_element || '').trim();
+  if (!deptId && cleanServiceElement) {
+    const matched = db
+      .prepare('SELECT id FROM departments WHERE (LOWER(name) = LOWER(?) OR UPPER(code) = UPPER(?)) AND is_active = 1 LIMIT 1')
+      .get(cleanServiceElement, cleanServiceElement) as { id: number } | undefined;
+    if (matched) {
+      deptId = matched.id;
+    } else {
+      const code =
+        cleanServiceElement
+          .toUpperCase()
+          .replace(/[^A-Z0-9]/g, '')
+          .slice(0, 6) || `ELM${Date.now().toString().slice(-3)}`;
+      try {
+        const ins = db
+          .prepare('INSERT INTO departments (name, code, location) VALUES (?, ?, ?)')
+          .run(cleanServiceElement, code, 'Lubaga Hospital');
+        deptId = Number(ins.lastInsertRowid);
+      } catch {
+        const fallback = db.prepare('SELECT id FROM departments WHERE is_active = 1 ORDER BY id ASC LIMIT 1').get() as
+          | { id: number }
+          | undefined;
+        deptId = fallback?.id || 0;
+      }
+    }
+  }
+
+  if (!deptId) {
+    res.status(400).json({ error: 'Service Element or Department is required.' });
+    return;
+  }
+
+  const deptExists = db.prepare('SELECT id FROM departments WHERE id = ? AND is_active = 1').get(deptId);
+  if (!deptExists) {
+    res.status(400).json({ error: 'Selected service element or department is invalid or inactive.' });
+    return;
+  }
+
+  const cleanTitle = job_title && String(job_title).trim() ? String(job_title).trim() : 'Hospital Staff';
   const cleanEmail = String(email).trim().toLowerCase();
   const cleanPhone = String(telephone).trim();
-  const cleanUsername = String(username).trim().toLowerCase();
 
-  if (!cleanUsername) {
-    res.status(400).json({ error: 'Username is required.' });
-    return;
-  }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-    res.status(400).json({ error: 'Please provide a valid official email address.' });
+    res.status(400).json({ error: 'Please provide a valid email address for account activation.' });
     return;
   }
   const pwErr = validatePasswordStrength(String(password));
@@ -263,10 +375,29 @@ router.post('/register', (req, res) => {
     return;
   }
 
-  const deptExists = db.prepare('SELECT id FROM departments WHERE id = ? AND is_active = 1').get(deptId);
-  if (!deptExists) {
-    res.status(400).json({ error: 'Selected hospital department is invalid or inactive.' });
-    return;
+  let cleanStaffNo = staff_number && String(staff_number).trim() ? String(staff_number).trim().toUpperCase() : '';
+  if (!cleanStaffNo) {
+    const countRow = db.prepare('SELECT COUNT(*) as cnt FROM users').get() as { cnt: number };
+    let seq = countRow.cnt + 1;
+    while (true) {
+      const candidate = `LUB-STF-${String(seq).padStart(3, '0')}`;
+      const exists = db.prepare('SELECT 1 FROM users WHERE UPPER(staff_number) = ? LIMIT 1').get(candidate);
+      if (!exists) {
+        cleanStaffNo = candidate;
+        break;
+      }
+      seq += 1;
+    }
+  }
+
+  let cleanUsername = username && String(username).trim() ? String(username).trim().toLowerCase() : cleanEmail;
+  if (cleanUsername === cleanEmail) {
+    const usernameConflict = db
+      .prepare('SELECT id FROM users WHERE LOWER(username) = ? AND LOWER(email) != ? LIMIT 1')
+      .get(cleanUsername, cleanEmail);
+    if (usernameConflict) {
+      cleanUsername = `${cleanEmail.split('@')[0]}.${Date.now().toString(36).slice(-4)}`;
+    }
   }
 
   const duplicate = db.prepare(`
@@ -278,12 +409,12 @@ router.post('/register', (req, res) => {
     | undefined;
 
   if (duplicate) {
-    if (duplicate.username === cleanUsername) {
-      res.status(409).json({ error: 'That username is already taken. Please choose another.' });
-      return;
-    }
     if (duplicate.email === cleanEmail) {
       res.status(409).json({ error: 'An account with this email address already exists.' });
+      return;
+    }
+    if (duplicate.username === cleanUsername) {
+      res.status(409).json({ error: 'That username is already taken. Please choose another.' });
       return;
     }
     res.status(409).json({ error: 'An account with this staff number already exists.' });
@@ -291,20 +422,29 @@ router.post('/register', (req, res) => {
   }
 
   const passwordHash = hashPassword(String(password));
+  const activation = generateActivationCredentials();
+
   const info = db.prepare(`
     INSERT INTO users (
-      staff_number, full_name, department_id, job_title, email, telephone,
-      username, password_hash, role, is_active, must_change_password
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'STAFF', 1, 0)
+      staff_number, first_name, last_name, full_name, department_id, job_title, email, telephone,
+      username, password_hash, role, is_active, is_verified,
+      activation_otp_hash, activation_otp_expires_at, activation_token_hash,
+      auth_provider, must_change_password
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'STAFF', 1, 0, ?, ?, ?, 'LOCAL', 0)
   `).run(
     cleanStaffNo,
+    cleanFirst,
+    cleanLast,
     cleanName,
     deptId,
     cleanTitle,
     cleanEmail,
     cleanPhone,
     cleanUsername,
-    passwordHash
+    passwordHash,
+    activation.otpHash,
+    activation.expiresAt,
+    activation.tokenHash
   );
 
   const newUserId = Number(info.lastInsertRowid);
@@ -313,22 +453,204 @@ router.post('/register', (req, res) => {
     action: 'STAFF_SELF_REGISTERED',
     entityType: 'user',
     entityId: newUserId,
-    description: `Hospital staff member "${cleanName}" (${cleanStaffNo}) registered account "${cleanUsername}".`,
+    description: `Hospital staff "${cleanName}" (${cleanStaffNo}) registered. Activation OTP/mail dispatched to ${cleanEmail}.`,
     ipAddress: ip,
   });
 
   notifyAllAdmins({
     type: 'ACCOUNT_CREATED',
-    title: 'New Staff Account Registered',
-    message: `${cleanName} (${cleanStaffNo}) created a Staff Portal account.`,
+    title: 'New Staff Account Registered (Pending Activation)',
+    message: `${cleanName} (${cleanStaffNo}) registered and is awaiting OTP/email activation.`,
     relatedEntityType: 'user',
     relatedEntityId: newUserId,
     sendEmail: false,
   });
 
+  const { origin } = resolveRpAndOrigin(req);
+  const dispatch = await dispatchActivationNotice({
+    userId: newUserId,
+    email: cleanEmail,
+    telephone: cleanPhone,
+    fullName: cleanName,
+    otp: activation.otp,
+    activationToken: activation.activationToken,
+    origin,
+  });
+
   res.status(201).json({
     ok: true,
+    requiresActivation: true,
+    email: cleanEmail,
+    previewOtp: dispatch.previewOtp,
     user: getUserPayload(newUserId),
+  });
+});
+
+router.post('/verify-activation', (req, res) => {
+  const ip = getClientIp(req);
+  if (!checkIpRateLimit(ip, 25, 15 * 60 * 1000)) {
+    res.status(429).json({ error: 'Too many activation attempts. Please wait and try again.' });
+    return;
+  }
+
+  const { email, otp, token } = req.body || {};
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanOtp = String(otp || '').trim();
+  const cleanToken = String(token || '').trim();
+
+  if (!cleanToken && (!cleanEmail || !cleanOtp)) {
+    res.status(400).json({ error: 'Email and 6-digit OTP code (or activation link token) are required.' });
+    return;
+  }
+
+  let user:
+    | {
+        id: number;
+        username: string;
+        email: string;
+        is_verified: number;
+        is_active: number;
+        activation_otp_hash: string | null;
+        activation_otp_expires_at: string | null;
+        activation_token_hash: string | null;
+      }
+    | undefined;
+
+  if (cleanToken) {
+    const tHash = hashSha256(cleanToken);
+    user = db
+      .prepare(`
+        SELECT id, username, email, is_verified, is_active, activation_otp_hash, activation_otp_expires_at, activation_token_hash
+        FROM users WHERE activation_token_hash = ? LIMIT 1
+      `)
+      .get(tHash) as typeof user;
+  } else {
+    user = db
+      .prepare(`
+        SELECT id, username, email, is_verified, is_active, activation_otp_hash, activation_otp_expires_at, activation_token_hash
+        FROM users WHERE LOWER(email) = ? OR LOWER(username) = ? LIMIT 1
+      `)
+      .get(cleanEmail, cleanEmail) as typeof user;
+  }
+
+  if (!user) {
+    res.status(404).json({ error: 'Account or activation link not found.' });
+    return;
+  }
+  if (user.is_active !== 1) {
+    res.status(403).json({ error: 'Account has been disabled by the IT Administrator.' });
+    return;
+  }
+
+  if (user.is_verified === 1) {
+    const session = createSession(user.id, ip, req.headers['user-agent'] || '');
+    res.json({
+      ok: true,
+      alreadyVerified: true,
+      token: session.token,
+      expiresAt: session.expiresAt,
+      user: getUserPayload(user.id),
+    });
+    return;
+  }
+
+  if (!user.activation_otp_expires_at || new Date(user.activation_otp_expires_at).getTime() <= Date.now()) {
+    res.status(400).json({ error: 'Activation OTP/link has expired. Click "Resend OTP" to receive a new code.' });
+    return;
+  }
+
+  if (!cleanToken) {
+    const submittedOtpHash = hashSha256(cleanOtp);
+    if (!user.activation_otp_hash || submittedOtpHash !== user.activation_otp_hash) {
+      res.status(400).json({ error: 'Invalid 6-digit OTP code. Please check your email or SMS and try again.' });
+      return;
+    }
+  }
+
+  db.prepare(`
+    UPDATE users
+    SET is_verified = 1,
+        activation_otp_hash = NULL,
+        activation_otp_expires_at = NULL,
+        activation_token_hash = NULL,
+        last_login_at = datetime('now'),
+        updated_at = datetime('now')
+    WHERE id = ?
+  `).run(user.id);
+
+  clearIpRateLimit(ip);
+  const session = createSession(user.id, ip, req.headers['user-agent'] || '');
+  logAudit({
+    userId: user.id,
+    action: 'ACCOUNT_ACTIVATED',
+    entityType: 'user',
+    entityId: user.id,
+    description: `User "${user.username}" activated account via ${cleanToken ? 'activation email link' : 'OTP verification'}.`,
+    ipAddress: ip,
+  });
+
+  res.json({
+    ok: true,
+    token: session.token,
+    expiresAt: session.expiresAt,
+    user: getUserPayload(user.id),
+  });
+});
+
+router.post('/resend-activation', async (req, res) => {
+  const ip = getClientIp(req);
+  if (!checkIpRateLimit(ip, 10, 15 * 60 * 1000)) {
+    res.status(429).json({ error: 'Too many OTP resend requests. Please wait a few minutes.' });
+    return;
+  }
+
+  const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
+  if (!cleanEmail) {
+    res.status(400).json({ error: 'Account email is required.' });
+    return;
+  }
+
+  const user = db
+    .prepare('SELECT id, full_name, email, telephone, is_verified, is_active FROM users WHERE LOWER(email) = ? OR LOWER(username) = ? LIMIT 1')
+    .get(cleanEmail, cleanEmail) as
+    | { id: number; full_name: string; email: string; telephone: string; is_verified: number; is_active: number }
+    | undefined;
+
+  if (!user) {
+    res.status(404).json({ error: 'No account found with that email address.' });
+    return;
+  }
+  if (user.is_active !== 1) {
+    res.status(403).json({ error: 'Account is disabled. Contact the IT Administrator.' });
+    return;
+  }
+  if (user.is_verified === 1) {
+    res.status(400).json({ error: 'This account is already activated. You can sign in directly.' });
+    return;
+  }
+
+  const activation = generateActivationCredentials();
+  db.prepare(`
+    UPDATE users
+    SET activation_otp_hash = ?, activation_otp_expires_at = ?, activation_token_hash = ?, updated_at = datetime('now')
+    WHERE id = ?
+  `).run(activation.otpHash, activation.expiresAt, activation.tokenHash, user.id);
+
+  const { origin } = resolveRpAndOrigin(req);
+  const dispatch = await dispatchActivationNotice({
+    userId: user.id,
+    email: user.email,
+    telephone: user.telephone,
+    fullName: user.full_name,
+    otp: activation.otp,
+    activationToken: activation.activationToken,
+    origin,
+  });
+
+  res.json({
+    ok: true,
+    email: user.email,
+    previewOtp: dispatch.previewOtp,
   });
 });
 
@@ -348,7 +670,7 @@ router.post('/login', (req, res) => {
 
   const identifier = String(username).trim().toLowerCase();
   const user = db.prepare(`
-    SELECT id, username, password_hash, role, is_active, must_change_password,
+    SELECT id, username, email, password_hash, role, is_active, is_verified, must_change_password,
            failed_login_attempts, locked_until
     FROM users
     WHERE LOWER(username) = ? OR LOWER(email) = ?
@@ -357,9 +679,11 @@ router.post('/login', (req, res) => {
     | {
         id: number;
         username: string;
+        email: string;
         password_hash: string;
         role: 'ADMIN' | 'STAFF';
         is_active: number;
+        is_verified: number;
         must_change_password: number;
         failed_login_attempts: number;
         locked_until: string | null;
@@ -434,6 +758,23 @@ router.post('/login', (req, res) => {
     return;
   }
 
+  if (user.is_verified !== 1 && user.role !== 'ADMIN') {
+    logAudit({
+      userId: user.id,
+      action: 'LOGIN_BLOCKED_UNVERIFIED',
+      entityType: 'user',
+      entityId: user.id,
+      description: `Unactivated account "${user.username}" attempted to sign in prior to OTP/email activation.`,
+      ipAddress: ip,
+    });
+    res.status(403).json({
+      error: 'Account activation required. Enter the 6-digit OTP or click the activation link sent to your email.',
+      requiresActivation: true,
+      email: user.email,
+    });
+    return;
+  }
+
   clearIpRateLimit(ip);
   db.prepare(`
     UPDATE users
@@ -456,6 +797,123 @@ router.post('/login', (req, res) => {
     expiresAt: session.expiresAt,
     user: getUserPayload(user.id),
   });
+});
+
+router.post('/ad-login', async (req, res) => {
+  const ip = getClientIp(req);
+  if (!checkIpRateLimit(ip, 25, 15 * 60 * 1000)) {
+    res.status(429).json({ error: 'Too many Active Directory login attempts. Please try again later.' });
+    return;
+  }
+
+  const { username, password } = req.body || {};
+  if (!username || !password) {
+    res.status(400).json({ error: 'Domain username or email and password are required.' });
+    return;
+  }
+
+  try {
+    const adProfile = await authenticateViaActiveDirectory(String(username), String(password));
+    const cfg = getActiveDirectoryConfig();
+
+    let existing = db
+      .prepare(`
+        SELECT id, is_active, role
+        FROM users
+        WHERE LOWER(username) = ? OR LOWER(email) = ? OR (ad_dn != '' AND ad_dn = ?)
+        LIMIT 1
+      `)
+      .get(adProfile.username.toLowerCase(), adProfile.email.toLowerCase(), adProfile.dn) as
+      | { id: number; is_active: number; role: 'ADMIN' | 'STAFF' }
+      | undefined;
+
+    if (existing) {
+      if (existing.is_active !== 1) {
+        res.status(403).json({ error: 'This account has been deactivated in the IT Asset system.' });
+        return;
+      }
+      db.prepare(`
+        UPDATE users
+        SET is_verified = 1, auth_provider = 'ACTIVE_DIRECTORY', ad_dn = ?,
+            last_login_at = datetime('now'), updated_at = datetime('now')
+        WHERE id = ?
+      `).run(adProfile.dn, existing.id);
+    } else {
+      if (!cfg.autoProvision) {
+        res.status(403).json({ error: 'Your AD account is authenticated, but auto-provisioning is disabled. Contact IT Admin.' });
+        return;
+      }
+
+      let deptId = 0;
+      if (adProfile.department) {
+        const matched = db
+          .prepare('SELECT id FROM departments WHERE LOWER(name) LIKE LOWER(?) OR UPPER(code) = UPPER(?) LIMIT 1')
+          .get(`%${adProfile.department}%`, adProfile.department) as { id: number } | undefined;
+        if (matched) deptId = matched.id;
+      }
+      if (!deptId) {
+        const opd = db.prepare("SELECT id FROM departments WHERE code = 'OPD' LIMIT 1").get() as { id: number } | undefined;
+        const first = db.prepare('SELECT id FROM departments ORDER BY id ASC LIMIT 1').get() as { id: number } | undefined;
+        deptId = opd?.id || first?.id || 0;
+      }
+
+      const countRow = db.prepare('SELECT COUNT(*) as cnt FROM users').get() as { cnt: number };
+      const staffNumber = `LUB-AD-${String(countRow.cnt + 1).padStart(3, '0')}`;
+      const randomPasswordHash = hashPassword(crypto.randomBytes(24).toString('hex'));
+
+      const ins = db
+        .prepare(`
+          INSERT INTO users (
+            staff_number, first_name, last_name, full_name, department_id, job_title,
+            email, telephone, username, password_hash, role, is_active, is_verified,
+            auth_provider, ad_dn, must_change_password, last_login_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'STAFF', 1, 1, 'ACTIVE_DIRECTORY', ?, 0, datetime('now'))
+        `)
+        .run(
+          staffNumber,
+          adProfile.firstName,
+          adProfile.lastName,
+          adProfile.fullName,
+          deptId,
+          adProfile.title,
+          adProfile.email,
+          adProfile.telephone,
+          adProfile.username,
+          randomPasswordHash,
+          adProfile.dn
+        );
+
+      const createdId = Number(ins.lastInsertRowid);
+      existing = { id: createdId, is_active: 1, role: 'STAFF' };
+      logAudit({
+        userId: createdId,
+        action: 'AD_ACCOUNT_PROVISIONED',
+        entityType: 'user',
+        entityId: createdId,
+        description: `Auto-provisioned verified AD staff account "${adProfile.username}" (${adProfile.email}).`,
+        ipAddress: ip,
+      });
+    }
+
+    clearIpRateLimit(ip);
+    const session = createSession(existing.id, ip, req.headers['user-agent'] || '');
+    logAudit({
+      userId: existing.id,
+      action: 'AD_LOGIN_SUCCESS',
+      entityType: 'user',
+      entityId: existing.id,
+      description: `User "${adProfile.username}" signed in seamlessly via Active Directory.`,
+      ipAddress: ip,
+    });
+
+    res.json({
+      token: session.token,
+      expiresAt: session.expiresAt,
+      user: getUserPayload(existing.id),
+    });
+  } catch (err) {
+    res.status(401).json({ error: err instanceof Error ? err.message : 'Active Directory sign-in failed.' });
+  }
 });
 
 router.post('/logout', requireAuth, (req: AuthenticatedRequest, res) => {
@@ -818,7 +1276,7 @@ router.post('/webauthn/login-verify', async (req, res) => {
   }
 
   const credRow = db.prepare(`
-    SELECT wc.*, u.username, u.role, u.is_active, u.locked_until
+    SELECT wc.*, u.username, u.email, u.role, u.is_active, u.is_verified, u.locked_until
     FROM webauthn_credentials wc
     JOIN users u ON u.id = wc.user_id
     WHERE wc.credential_id = ?
@@ -831,8 +1289,10 @@ router.post('/webauthn/login-verify', async (req, res) => {
         counter: number;
         transports: string;
         username: string;
+        email: string;
         role: 'ADMIN' | 'STAFF';
         is_active: number;
+        is_verified: number;
         locked_until: string | null;
       }
     | undefined;
@@ -856,6 +1316,15 @@ router.post('/webauthn/login-verify', async (req, res) => {
 
   if (credRow.is_active !== 1) {
     res.status(403).json({ error: 'Account has been deactivated. Contact the IT Administrator.' });
+    return;
+  }
+
+  if (credRow.is_verified !== 1 && credRow.role !== 'ADMIN') {
+    res.status(403).json({
+      error: 'Account activation via email or OTP is required before accessing the dashboard.',
+      requiresActivation: true,
+      email: credRow.email,
+    });
     return;
   }
 

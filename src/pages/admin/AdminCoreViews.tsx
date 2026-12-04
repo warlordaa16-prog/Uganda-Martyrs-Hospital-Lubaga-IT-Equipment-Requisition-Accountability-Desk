@@ -1,6 +1,8 @@
 import {
+  Ban,
   Building2,
   CheckCircle2,
+  Clock,
   Edit3,
   Fingerprint,
   KeyRound,
@@ -16,6 +18,7 @@ import { ConfirmModal, StatusTag, formatDateOnly, formatDateTime } from '../../c
 import { ApiError, apiFetch } from '../../lib/api';
 import { performBiometricStepUp } from '../../lib/biometrics';
 import type {
+  CategoryStockItem,
   Department,
   EquipmentCategory,
   EquipmentModel,
@@ -54,7 +57,10 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
       maintenanceUnits: number;
       damagedUnits: number;
       pendingRequisitions: number;
+      tatExceededCount?: number;
     };
+    categoryStock?: CategoryStockItem[];
+    pendingBookingRequests?: Array<Record<string, unknown>>;
     charts: {
       statusDistribution: Array<{ status: string; count: number }>;
       borrowingTrends: Array<{ month: string; count: number }>;
@@ -66,12 +72,79 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
     recentRequisitions: Array<Record<string, unknown>>;
   } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [approveTarget, setApproveTarget] = useState<Record<string, unknown> | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<Record<string, unknown> | null>(null);
+  const [rejectionReason, setRejectionReason] = useState('');
+  const [actionBusy, setActionBusy] = useState(false);
+  const [dashError, setDashError] = useState('');
+  const [dashSuccess, setDashSuccess] = useState('');
+
+  async function loadDashboard() {
+    const res = await apiFetch<typeof data>('/api/admin/dashboard');
+    setData(res);
+  }
 
   useEffect(() => {
-    apiFetch<typeof data>('/api/admin/dashboard')
-      .then((res) => setData(res))
-      .finally(() => setLoading(false));
+    loadDashboard().finally(() => setLoading(false));
   }, []);
+
+  async function handleQuickApprove() {
+    if (!approveTarget) return;
+    setActionBusy(true);
+    setDashError('');
+    setDashSuccess('');
+    try {
+      let res: { allocatedCodes: string[]; requisitionNumber: string };
+      try {
+        res = await apiFetch(`/api/admin/requisitions/${approveTarget.id}/approve`, { method: 'POST' });
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 428) {
+          const stepUpToken = await performBiometricStepUp();
+          res = await apiFetch(`/api/admin/requisitions/${approveTarget.id}/approve`, {
+            method: 'POST',
+            stepUpToken,
+          });
+        } else {
+          throw err;
+        }
+      }
+      setDashSuccess(
+        `Accepted ${res.requisitionNumber}. Reserved unit(s): ${res.allocatedCodes.join(', ')}. Staff member notified via Email & SMS.`
+      );
+      setApproveTarget(null);
+      await loadDashboard();
+    } catch (err) {
+      setDashError(err instanceof Error ? err.message : 'Unable to accept booking request.');
+      setApproveTarget(null);
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function handleQuickReject() {
+    if (!rejectTarget) return;
+    if (!rejectionReason.trim()) {
+      setDashError('Please provide a reason for rejecting this booking request.');
+      return;
+    }
+    setActionBusy(true);
+    setDashError('');
+    setDashSuccess('');
+    try {
+      await apiFetch(`/api/admin/requisitions/${rejectTarget.id}/reject`, {
+        method: 'POST',
+        body: JSON.stringify({ rejection_reason: rejectionReason }),
+      });
+      setDashSuccess(`Rejected booking request ${String(rejectTarget.requisition_number)}. Staff member notified.`);
+      setRejectTarget(null);
+      setRejectionReason('');
+      await loadDashboard();
+    } catch (err) {
+      setDashError(err instanceof Error ? err.message : 'Unable to reject booking request.');
+    } finally {
+      setActionBusy(false);
+    }
+  }
 
   const availabilityConfig = useMemo(() => {
     const dist = data?.charts.statusDistribution || [];
@@ -206,6 +279,10 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
     return <div className="p-8 text-sm text-slate-500">Loading IT Administrator dashboard...</div>;
   }
 
+  const tatExceededCount = data.summary.tatExceededCount || 0;
+  const categoryStock = data.categoryStock || [];
+  const pendingBookings = data.pendingBookingRequests || [];
+
   const cards = [
     { label: 'Total Equipment Units', value: data.summary.totalUnits, tone: 'text-slate-900', action: () => onNavigate('inventory') },
     { label: 'Available Equipment', value: data.summary.availableUnits, tone: 'text-emerald-700', action: () => onNavigate('inventory') },
@@ -213,7 +290,8 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
     { label: 'Borrowed Equipment', value: data.summary.borrowedUnits, tone: 'text-[#0B1F3A]', action: () => onNavigate('borrowed') },
     { label: 'Overdue Equipment', value: data.summary.overdueCount, tone: data.summary.overdueCount > 0 ? 'text-red-700' : 'text-slate-900', action: () => onNavigate('overdue') },
     { label: 'Under Maintenance', value: data.summary.maintenanceUnits, tone: 'text-amber-700', action: () => onNavigate('inventory') },
-    { label: 'Pending Requisitions', value: data.summary.pendingRequisitions, tone: data.summary.pendingRequisitions > 0 ? 'text-amber-700' : 'text-slate-900', action: () => onNavigate('requisitions') },
+    { label: 'Pending Booking Requests', value: data.summary.pendingRequisitions, tone: data.summary.pendingRequisitions > 0 ? 'text-amber-700' : 'text-slate-900', action: () => onNavigate('requisitions') },
+    { label: 'TAT Exceeded (>24hrs)', value: tatExceededCount, tone: tatExceededCount > 0 ? 'text-red-700' : 'text-slate-900', action: () => onNavigate('requisitions') },
   ];
 
   return (
@@ -222,7 +300,7 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
         <div>
           <h2 className="text-xl font-bold text-slate-900">IT Operations Dashboard</h2>
           <p className="text-sm text-slate-600 mt-0.5">
-            Live equipment custody, active reservations, overdue tracking, and requisition queues.
+            Live equipment stock by category, pending booking requests, TAT (&gt;24hrs) monitoring, and custody analytics.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
@@ -231,7 +309,7 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
             onClick={() => onNavigate('requisitions')}
             className="flex-1 sm:flex-none justify-center px-3.5 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md transition-colors whitespace-nowrap"
           >
-            Review Requisitions ({data.summary.pendingRequisitions})
+            Booking Requests ({data.summary.pendingRequisitions})
           </button>
           <button
             type="button"
@@ -243,8 +321,16 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
         </div>
       </div>
 
-      {/* 7 Summary Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-3">
+      {dashError && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800 whitespace-pre-line">{dashError}</div>}
+      {dashSuccess && (
+        <div className="rounded-md bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800 flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>{dashSuccess}</span>
+        </div>
+      )}
+
+      {/* 8 Summary Cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {cards.map((card) => (
           <button
             key={card.label}
@@ -256,6 +342,118 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
             <div className={`mt-2 text-2xl font-bold font-mono tabular-nums ${card.tone}`}>{card.value}</div>
           </button>
         ))}
+      </div>
+
+      {/* Item Categories in Stock (Qty) */}
+      <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">Item Categories in Stock (Qty)</h3>
+            <p className="text-xs text-slate-500">Live available quantity across every IT equipment category.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('inventory')}
+            className="text-xs font-semibold text-[#0B1F3A] hover:underline"
+          >
+            Manage Stock &amp; Units
+          </button>
+        </div>
+        {categoryStock.length === 0 ? (
+          <div className="py-4 text-xs text-slate-500">No active categories registered.</div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3">
+            {categoryStock.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => onNavigate('inventory')}
+                className="text-left rounded-lg border border-slate-200 hover:border-[#2563EB] bg-slate-50/70 hover:bg-white p-3 transition-colors"
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    {cat.code_prefix}
+                  </span>
+                  <span
+                    className={`text-[11px] font-mono font-semibold ${
+                      Number(cat.available_units || 0) > 0 ? 'text-emerald-700' : 'text-amber-700'
+                    }`}
+                  >
+                    {Number(cat.available_units || 0)} avail
+                  </span>
+                </div>
+                <div className="mt-1.5 text-sm font-semibold text-slate-900 truncate">{cat.name}</div>
+                <div className="mt-1 text-[11px] text-slate-500 font-mono tabular-nums">
+                  {Number(cat.total_units || 0)} total · {Number(cat.borrowed_units || 0)} out
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Pending Booking Requests Quick Action Queue */}
+      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">Pending Booking Requests ({pendingBookings.length})</h3>
+            <p className="text-xs text-slate-500">Accept or reject incoming equipment bookings right from the dashboard.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('requisitions')}
+            className="text-xs font-semibold text-[#0B1F3A] hover:underline"
+          >
+            Open Full Workflow
+          </button>
+        </div>
+        {pendingBookings.length === 0 ? (
+          <div className="p-6 text-center text-sm text-slate-500">No pending booking requests right now.</div>
+        ) : (
+          <div className="divide-y divide-slate-200">
+            {pendingBookings.map((reqItem) => {
+              const isScheduled = String(reqItem.booking_mode || '') === 'SCHEDULED';
+              return (
+                <div key={String(reqItem.id)} className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 hover:bg-slate-50/70">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs font-bold text-slate-900">{String(reqItem.requisition_number)}</span>
+                      <span className="text-xs font-semibold text-slate-800">{String(reqItem.staff_name)}</span>
+                      <span className="text-xs text-slate-500">· {String(reqItem.department_name)}</span>
+                      {isScheduled && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 text-[11px] font-medium">
+                          <Clock className="w-3 h-3" aria-hidden="true" />
+                          <span>Scheduled: {formatDateTime(String(reqItem.scheduled_at || reqItem.required_date))}</span>
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-sm font-medium text-slate-900">{String(reqItem.items_summary || '—')}</div>
+                    <div className="text-xs text-slate-600">{String(reqItem.purpose)}</div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setApproveTarget(reqItem)}
+                      className="flex-1 lg:flex-none px-3.5 py-2 min-h-[40px] lg:min-h-0 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md transition-colors"
+                    >
+                      Accept
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRejectTarget(reqItem);
+                        setRejectionReason('');
+                      }}
+                      className="flex-1 lg:flex-none px-3.5 py-2 min-h-[40px] lg:min-h-0 text-xs font-semibold text-red-700 bg-white border border-red-300 hover:bg-red-50 rounded-md transition-colors"
+                    >
+                      Reject
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Overdue Alert Table (prominent if overdue exists) */}
@@ -421,6 +619,35 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
           </>
         )}
       </div>
+      <ConfirmModal
+        open={Boolean(approveTarget)}
+        title={`Accept Booking Request ${String(approveTarget?.requisition_number || '')}`}
+        message={`This will reserve available physical unit(s) for ${String(approveTarget?.staff_name || '')}, send an Email & SMS confirmation, and enable Equipment Issuance.`}
+        confirmLabel="Accept & Reserve"
+        busy={actionBusy}
+        onConfirm={() => void handleQuickApprove()}
+        onCancel={() => setApproveTarget(null)}
+      />
+
+      <ConfirmModal
+        open={Boolean(rejectTarget)}
+        title={`Reject Booking Request ${String(rejectTarget?.requisition_number || '')}`}
+        message="Provide a clear reason for rejecting this booking request. The staff member will be notified via Email & SMS."
+        confirmLabel="Reject Request"
+        tone="danger"
+        busy={actionBusy}
+        onConfirm={() => void handleQuickReject()}
+        onCancel={() => setRejectTarget(null)}
+      >
+        <textarea
+          rows={3}
+          required
+          value={rejectionReason}
+          onChange={(e) => setRejectionReason(e.target.value)}
+          placeholder="Mandatory rejection reason..."
+          className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-md"
+        />
+      </ConfirmModal>
     </div>
   );
 }
@@ -634,10 +861,11 @@ export function AdminStaffView() {
               <input
                 type="text"
                 required
+                spellCheck={false}
                 placeholder="e.g., LUB-STF-014"
                 value={form.staff_number}
                 onChange={(e) => setForm({ ...form, staff_number: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
+                className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
               />
             </div>
             <div>
@@ -645,9 +873,10 @@ export function AdminStaffView() {
               <input
                 type="text"
                 required
+                spellCheck={false}
                 value={form.full_name}
                 onChange={(e) => setForm({ ...form, full_name: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
+                className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
               />
             </div>
             <div>
@@ -656,7 +885,7 @@ export function AdminStaffView() {
                 required
                 value={form.department_id}
                 onChange={(e) => setForm({ ...form, department_id: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white min-h-[44px] sm:min-h-0"
+                className="w-full px-3 py-2 text-sm text-slate-900 border border-slate-300 rounded-md bg-white min-h-[44px] sm:min-h-0"
               >
                 {departments.map((d) => (
                   <option key={d.id} value={d.id}>
@@ -670,9 +899,10 @@ export function AdminStaffView() {
               <input
                 type="text"
                 required
+                spellCheck={false}
                 value={form.job_title}
                 onChange={(e) => setForm({ ...form, job_title: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
+                className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
               />
             </div>
             <div>
@@ -680,9 +910,10 @@ export function AdminStaffView() {
               <input
                 type="email"
                 required
+                spellCheck={false}
                 value={form.email}
                 onChange={(e) => setForm({ ...form, email: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
+                className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
               />
             </div>
             <div>
@@ -690,9 +921,10 @@ export function AdminStaffView() {
               <input
                 type="tel"
                 required
+                spellCheck={false}
                 value={form.telephone}
                 onChange={(e) => setForm({ ...form, telephone: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
+                className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
               />
             </div>
             {!editingUserId && (
@@ -702,9 +934,10 @@ export function AdminStaffView() {
                   <input
                     type="text"
                     required
+                    spellCheck={false}
                     value={form.username}
                     onChange={(e) => setForm({ ...form, username: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
+                    className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
                   />
                 </div>
                 <div>
@@ -715,7 +948,7 @@ export function AdminStaffView() {
                     minLength={6}
                     value={form.temporary_password}
                     onChange={(e) => setForm({ ...form, temporary_password: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
+                    className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
                   />
                 </div>
               </>
@@ -768,10 +1001,11 @@ export function AdminStaffView() {
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
           <input
             type="text"
+            spellCheck={false}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter staff by name, staff #, username, or department..."
-            className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
+            className="w-full pl-9 pr-3 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
           />
         </div>
       </div>
@@ -792,11 +1026,14 @@ export function AdminStaffView() {
                         {String(u.job_title)} · {String(u.department_name)}
                       </div>
                     </div>
-                    {Number(u.is_active) === 1 ? (
-                      <StatusTag status="AVAILABLE" customLabel="Active" />
-                    ) : (
-                      <StatusTag status="DAMAGED" customLabel="Inactive" />
-                    )}
+                    <div className="flex flex-col items-end gap-1 shrink-0">
+                      {Number(u.is_active) === 1 ? (
+                        <StatusTag status="AVAILABLE" customLabel="Active" />
+                      ) : (
+                        <StatusTag status="DAMAGED" customLabel="Disabled" />
+                      )}
+                      {u.is_verified === 0 && <StatusTag status="PENDING" customLabel="Pending OTP" />}
+                    </div>
                   </div>
                   <div className="text-xs text-slate-600 space-y-0.5">
                     <div className="truncate">{String(u.email)}</div>
@@ -872,12 +1109,13 @@ export function AdminStaffView() {
                           <span>{String(u.biometric_count || 0)} keys</span>
                         </button>
                       </td>
-                      <td className="py-3 px-4">
+                      <td className="py-3 px-4 space-x-1 whitespace-nowrap">
                         {Number(u.is_active) === 1 ? (
                           <StatusTag status="AVAILABLE" customLabel="Active" />
                         ) : (
-                          <StatusTag status="DAMAGED" customLabel="Inactive" />
+                          <StatusTag status="DAMAGED" customLabel="Disabled" />
                         )}
+                        {u.is_verified === 0 && <StatusTag status="PENDING" customLabel="Pending OTP" />}
                       </td>
                       <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
                         <button
@@ -1374,6 +1612,7 @@ export function AdminInventoryView() {
   // Add model modal/form
   const [showModelForm, setShowModelForm] = useState(false);
   const [modelForm, setModelForm] = useState({ category_id: '', name: '', brand: '', model: '', description: '' });
+  const [editingModel, setEditingModel] = useState<EquipmentModel | null>(null);
 
   // Add unit form
   const [showUnitForm, setShowUnitForm] = useState(false);
@@ -1473,6 +1712,46 @@ export function AdminInventoryView() {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to update unit.');
+    }
+  }
+
+  async function handleUpdateModel(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingModel) return;
+    setError('');
+    setSuccess('');
+    try {
+      await apiFetch(`/api/admin/equipment/${editingModel.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          category_id: editingModel.category_id,
+          name: editingModel.name,
+          brand: editingModel.brand,
+          model: editingModel.model,
+          description: editingModel.description,
+        }),
+      });
+      setSuccess(`Updated catalog item "${editingModel.name}".`);
+      setEditingModel(null);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update catalog item.');
+    }
+  }
+
+  async function handleToggleModelActive(m: EquipmentModel) {
+    setError('');
+    setSuccess('');
+    try {
+      const nextActive = m.is_active === 0;
+      await apiFetch(`/api/admin/equipment/${m.id}/toggle-active`, {
+        method: 'PATCH',
+        body: JSON.stringify({ is_active: nextActive }),
+      });
+      setSuccess(`${nextActive ? 'Enabled' : 'Disabled'} catalog item "${m.name}".`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to change catalog item status.');
     }
   }
 
@@ -1627,13 +1906,15 @@ export function AdminInventoryView() {
                       setUnitForm({ ...unitForm, equipment_id: e.target.value });
                       void suggestNextCode(e.target.value);
                     }}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white min-h-[44px] sm:min-h-0"
+                    className="w-full px-3 py-2 text-sm text-slate-900 border border-slate-300 rounded-md bg-white min-h-[44px] sm:min-h-0"
                   >
-                    {models.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name} ({m.category_name})
-                      </option>
-                    ))}
+                    {models
+                      .filter((m) => m.is_active !== 0)
+                      .map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name} ({m.category_name})
+                        </option>
+                      ))}
                   </select>
                 </div>
                 <div>
@@ -1875,38 +2156,66 @@ export function AdminInventoryView() {
       ) : (
         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
           <div className="md:hidden divide-y divide-slate-200">
-            {filteredModels.map((m) => (
-              <div key={m.id} className="p-4 space-y-2.5">
-                <div>
-                  <div className="text-sm font-semibold text-slate-900">{m.name}</div>
-                  <div className="text-xs text-slate-500">
-                    {m.category_name} · {[m.brand, m.model].filter(Boolean).join(' · ') || '—'}
+            {filteredModels.map((m) => {
+              const isDisabled = m.is_active === 0;
+              return (
+                <div key={m.id} className={`p-4 space-y-2.5 ${isDisabled ? 'bg-slate-50 opacity-80' : ''}`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-900">{m.name}</div>
+                      <div className="text-xs text-slate-500">
+                        {m.category_name} · {[m.brand, m.model].filter(Boolean).join(' · ') || '—'}
+                      </div>
+                    </div>
+                    <StatusTag status={isDisabled ? 'DAMAGED' : 'AVAILABLE'} customLabel={isDisabled ? 'Disabled' : 'Active'} />
+                  </div>
+                  <div className="grid grid-cols-5 gap-1.5 text-center bg-slate-50 rounded-md p-2 text-[11px] font-mono tabular-nums">
+                    <div>
+                      <div className="text-slate-400">Total</div>
+                      <div className="font-bold text-slate-900">{m.total_units || 0}</div>
+                    </div>
+                    <div>
+                      <div className="text-slate-400">Avail</div>
+                      <div className="font-bold text-emerald-700">{m.available_units || 0}</div>
+                    </div>
+                    <div>
+                      <div className="text-slate-400">Resv</div>
+                      <div className="font-bold text-amber-700">{m.reserved_units || 0}</div>
+                    </div>
+                    <div>
+                      <div className="text-slate-400">Borr</div>
+                      <div className="font-bold text-slate-900">{m.borrowed_units || 0}</div>
+                    </div>
+                    <div>
+                      <div className="text-slate-400">Issue</div>
+                      <div className="font-bold text-red-700">{(m.maintenance_units || 0) + (m.damaged_units || 0)}</div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setEditingModel(m)}
+                      className="inline-flex items-center justify-center gap-1 px-3 py-2 min-h-[40px] text-xs font-medium text-slate-700 border border-slate-300 rounded-md hover:bg-slate-100"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Edit Item</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleModelActive(m)}
+                      className={`inline-flex items-center justify-center gap-1 px-3 py-2 min-h-[40px] text-xs font-medium border rounded-md ${
+                        isDisabled
+                          ? 'text-emerald-700 border-emerald-300 hover:bg-emerald-50'
+                          : 'text-red-700 border-red-200 hover:bg-red-50'
+                      }`}
+                    >
+                      <Ban className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{isDisabled ? 'Enable' : 'Disable'}</span>
+                    </button>
                   </div>
                 </div>
-                <div className="grid grid-cols-5 gap-1.5 text-center bg-slate-50 rounded-md p-2 text-[11px] font-mono tabular-nums">
-                  <div>
-                    <div className="text-slate-400">Total</div>
-                    <div className="font-bold text-slate-900">{m.total_units || 0}</div>
-                  </div>
-                  <div>
-                    <div className="text-slate-400">Avail</div>
-                    <div className="font-bold text-emerald-700">{m.available_units || 0}</div>
-                  </div>
-                  <div>
-                    <div className="text-slate-400">Resv</div>
-                    <div className="font-bold text-amber-700">{m.reserved_units || 0}</div>
-                  </div>
-                  <div>
-                    <div className="text-slate-400">Borr</div>
-                    <div className="font-bold text-slate-900">{m.borrowed_units || 0}</div>
-                  </div>
-                  <div>
-                    <div className="text-slate-400">Issue</div>
-                    <div className="font-bold text-red-700">{(m.maintenance_units || 0) + (m.damaged_units || 0)}</div>
-                  </div>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           <div className="hidden md:block overflow-x-auto">
@@ -1915,32 +2224,62 @@ export function AdminInventoryView() {
                 <tr>
                   <th className="py-3 px-4 font-medium">Equipment Model</th>
                   <th className="py-3 px-4 font-medium">Category</th>
+                  <th className="py-3 px-4 font-medium">Status</th>
                   <th className="py-3 px-4 font-medium text-right">Total</th>
                   <th className="py-3 px-4 font-medium text-right">Available</th>
                   <th className="py-3 px-4 font-medium text-right">Reserved</th>
                   <th className="py-3 px-4 font-medium text-right">Borrowed</th>
                   <th className="py-3 px-4 font-medium text-right">Maint / Damaged</th>
+                  <th className="py-3 px-4 font-medium text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {filteredModels.map((m) => (
-                  <tr key={m.id} className="hover:bg-slate-50">
-                    <td className="py-3 px-4">
-                      <div className="font-medium text-slate-900">{m.name}</div>
-                      <div className="text-xs text-slate-500">{[m.brand, m.model].filter(Boolean).join(' · ') || '—'}</div>
-                    </td>
-                    <td className="py-3 px-4 text-slate-700">{m.category_name}</td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums">{m.total_units || 0}</td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-emerald-700 font-semibold">
-                      {m.available_units || 0}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-amber-700">{m.reserved_units || 0}</td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums">{m.borrowed_units || 0}</td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-red-700">
-                      {(m.maintenance_units || 0) + (m.damaged_units || 0)}
-                    </td>
-                  </tr>
-                ))}
+                {filteredModels.map((m) => {
+                  const isDisabled = m.is_active === 0;
+                  return (
+                    <tr key={m.id} className={`hover:bg-slate-50 ${isDisabled ? 'bg-slate-50/70 text-slate-500' : ''}`}>
+                      <td className="py-3 px-4">
+                        <div className="font-medium text-slate-900">{m.name}</div>
+                        <div className="text-xs text-slate-500">{[m.brand, m.model].filter(Boolean).join(' · ') || '—'}</div>
+                      </td>
+                      <td className="py-3 px-4 text-slate-700">{m.category_name}</td>
+                      <td className="py-3 px-4">
+                        <StatusTag status={isDisabled ? 'DAMAGED' : 'AVAILABLE'} customLabel={isDisabled ? 'Disabled' : 'Active'} />
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums">{m.total_units || 0}</td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-emerald-700 font-semibold">
+                        {m.available_units || 0}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-amber-700">{m.reserved_units || 0}</td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums">{m.borrowed_units || 0}</td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-red-700">
+                        {(m.maintenance_units || 0) + (m.damaged_units || 0)}
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditingModel(m)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 border border-slate-300 rounded hover:bg-slate-100"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleModelActive(m)}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium border rounded ${
+                            isDisabled
+                              ? 'text-emerald-700 border-emerald-300 hover:bg-emerald-50'
+                              : 'text-red-700 border-red-200 hover:bg-red-50'
+                          }`}
+                        >
+                          <Ban className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{isDisabled ? 'Enable' : 'Disable'}</span>
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -2034,6 +2373,88 @@ export function AdminInventoryView() {
                 className="w-full sm:w-auto px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm font-semibold text-white bg-[#0B1F3A] rounded-md"
               >
                 Save Changes
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {editingModel && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 p-0 sm:p-4" role="dialog" aria-modal="true">
+          <form onSubmit={handleUpdateModel} className="w-full max-w-lg bg-white border border-slate-200 rounded-t-2xl sm:rounded-lg shadow-lg p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto pb-safe">
+            <h3 className="text-base font-semibold text-slate-900 border-b border-slate-200 pb-3">
+              Edit Catalog Item: {editingModel.name}
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-700 mb-1">Category</label>
+                <select
+                  required
+                  value={editingModel.category_id}
+                  onChange={(e) => setEditingModel({ ...editingModel, category_id: Number(e.target.value) })}
+                  className="w-full px-3 py-2 text-sm text-slate-900 border border-slate-300 rounded-md bg-white min-h-[44px] sm:min-h-0"
+                >
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({c.code_prefix})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-700 mb-1">Equipment Name</label>
+                <input
+                  type="text"
+                  required
+                  spellCheck={false}
+                  value={editingModel.name}
+                  onChange={(e) => setEditingModel({ ...editingModel, name: e.target.value })}
+                  className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Brand</label>
+                <input
+                  type="text"
+                  spellCheck={false}
+                  value={editingModel.brand || ''}
+                  onChange={(e) => setEditingModel({ ...editingModel, brand: e.target.value })}
+                  className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Model</label>
+                <input
+                  type="text"
+                  spellCheck={false}
+                  value={editingModel.model || ''}
+                  onChange={(e) => setEditingModel({ ...editingModel, model: e.target.value })}
+                  className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-md min-h-[44px] sm:min-h-0"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-700 mb-1">Description / Specifications</label>
+                <textarea
+                  rows={2}
+                  value={editingModel.description || ''}
+                  onChange={(e) => setEditingModel({ ...editingModel, description: e.target.value })}
+                  className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-md"
+                />
+              </div>
+            </div>
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingModel(null)}
+                className="w-full sm:w-auto px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm border border-slate-300 rounded-md"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="w-full sm:w-auto px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm font-semibold text-white bg-[#0B1F3A] rounded-md"
+              >
+                Save Catalog Item
               </button>
             </div>
           </form>

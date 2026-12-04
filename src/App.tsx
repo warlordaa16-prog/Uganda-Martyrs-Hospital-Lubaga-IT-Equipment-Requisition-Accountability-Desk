@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { apiFetch, getAccessToken, setAccessToken } from './lib/api';
 import { AdminWorkspace, type AdminSection } from './pages/AdminWorkspace';
 import { AuthView, ForcePasswordChangeView } from './pages/AuthView';
@@ -38,7 +39,7 @@ interface NavItem<T extends string> {
 
 const ADMIN_NAV: Array<NavItem<AdminSection>> = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'requisitions', label: 'Requisitions', icon: ClipboardCheck },
+  { id: 'requisitions', label: 'Booking Requests', icon: ClipboardCheck },
   { id: 'reservations', label: 'Reservations', icon: CalendarClock },
   { id: 'issuance', label: 'Equipment Issuance', icon: Send },
   { id: 'returns', label: 'Equipment Returns', icon: RotateCcw },
@@ -58,8 +59,8 @@ const ADMIN_NAV: Array<NavItem<AdminSection>> = [
 const STAFF_NAV: Array<NavItem<StaffSection>> = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'available', label: 'Available Equipment', icon: Laptop },
-  { id: 'request', label: 'Request Equipment', icon: FileText },
-  { id: 'requisitions', label: 'My Requisitions', icon: ClipboardList },
+  { id: 'request', label: 'Book for Item', icon: FileText },
+  { id: 'requisitions', label: 'My Bookings', icon: ClipboardList },
   { id: 'reservations', label: 'My Reservations', icon: CalendarClock },
   { id: 'borrowed', label: 'My Borrowed Equipment', icon: PackageCheck },
   { id: 'history', label: 'Borrowing History', icon: History },
@@ -244,14 +245,14 @@ export default function App() {
   const mobileBottomNav: Array<{ id: string; label: string; icon: React.ComponentType<{ className?: string }> }> = isAdmin
     ? [
         { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
-        { id: 'requisitions', label: 'Requests', icon: ClipboardCheck },
+        { id: 'requisitions', label: 'Bookings', icon: ClipboardCheck },
         { id: 'returns', label: 'Returns', icon: RotateCcw },
         { id: 'inventory', label: 'Stock', icon: Laptop },
       ]
     : [
         { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
         { id: 'available', label: 'Catalog', icon: Laptop },
-        { id: 'request', label: 'Request', icon: FileText },
+        { id: 'request', label: 'Book', icon: FileText },
         { id: 'borrowed', label: 'Borrowed', icon: PackageCheck },
       ];
 
@@ -301,7 +302,8 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-4 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+            <PWAInstallButton compact />
             <button
               type="button"
               onClick={() => selectNav('notifications')}
@@ -383,6 +385,7 @@ export default function App() {
           </button>
         </div>
       </nav>
+      <OfflineIndicator />
     </div>
   );
 }

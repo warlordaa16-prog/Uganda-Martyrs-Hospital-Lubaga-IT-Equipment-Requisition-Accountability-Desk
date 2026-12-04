@@ -1,7 +1,7 @@
 import express from 'express';
 import { db } from '../db.ts';
 import { sweepExpirationsAndOverdue } from '../lifecycle.ts';
-import { notifyAllAdmins } from '../mailer.ts';
+import { notifyAllAdmins, notifyItSupportMailList } from '../mailer.ts';
 import { type AuthenticatedRequest, getClientIp, logAudit, requireAuth } from '../security.ts';
 
 const router = express.Router();
@@ -74,6 +74,19 @@ router.get('/dashboard', (req: AuthenticatedRequest, res) => {
     ORDER BY r.expires_at ASC
   `).all(staffId);
 
+  const categoryStock = db.prepare(`
+    SELECT c.id, c.name, c.code_prefix, c.description,
+           COUNT(eu.id) AS total_units,
+           SUM(CASE WHEN eu.status = 'AVAILABLE' THEN 1 ELSE 0 END) AS available_units,
+           SUM(CASE WHEN eu.status = 'BORROWED' THEN 1 ELSE 0 END) AS borrowed_units
+    FROM equipment_categories c
+    LEFT JOIN equipment e ON e.category_id = c.id AND e.is_active = 1
+    LEFT JOIN equipment_units eu ON eu.equipment_id = e.id AND eu.status NOT IN ('RETIRED', 'LOST')
+    WHERE c.is_active = 1
+    GROUP BY c.id
+    ORDER BY c.name ASC
+  `).all();
+
   res.json({
     stats: {
       pendingRequisitions,
@@ -81,6 +94,7 @@ router.get('/dashboard', (req: AuthenticatedRequest, res) => {
       borrowedCount,
       overdueCount,
     },
+    categoryStock,
     borrowedItems,
     activeReservations: activeReservationList,
     recentNotifications,
@@ -92,10 +106,12 @@ router.get('/equipment', (req: AuthenticatedRequest, res) => {
   const categoryId = req.query.categoryId ? Number(req.query.categoryId) : null;
   const search = req.query.search ? String(req.query.search).trim().toLowerCase() : '';
 
-  const categories = db.prepare('SELECT id, name, code_prefix, description FROM equipment_categories ORDER BY name ASC').all();
+  const categories = db
+    .prepare('SELECT id, name, code_prefix, description FROM equipment_categories WHERE is_active = 1 ORDER BY name ASC')
+    .all();
 
   const rows = db.prepare(`
-    SELECT e.id, e.category_id, c.name AS category_name, c.code_prefix, e.name, e.brand, e.model, e.description,
+    SELECT e.id, e.category_id, c.name AS category_name, c.code_prefix, e.name, e.brand, e.model, e.description, e.is_active,
            COUNT(u.id) AS total_units,
            SUM(CASE WHEN u.status = 'AVAILABLE' THEN 1 ELSE 0 END) AS available_units,
            SUM(CASE WHEN u.status = 'RESERVED' THEN 1 ELSE 0 END) AS reserved_units,
@@ -108,8 +124,9 @@ router.get('/equipment', (req: AuthenticatedRequest, res) => {
              WHERE eu2.equipment_id = e.id AND i.status = 'OUTSTANDING'
            ) AS earliest_expected_return
     FROM equipment e
-    JOIN equipment_categories c ON c.id = e.category_id
+    JOIN equipment_categories c ON c.id = e.category_id AND c.is_active = 1
     LEFT JOIN equipment_units u ON u.equipment_id = e.id AND u.status NOT IN ('RETIRED', 'LOST')
+    WHERE e.is_active = 1
     GROUP BY e.id
     ORDER BY c.name ASC, e.name ASC
   `).all() as Array<Record<string, unknown>>;
@@ -199,20 +216,55 @@ router.post('/requisitions', (req: AuthenticatedRequest, res) => {
   if (!req.user) return;
   sweepExpirationsAndOverdue();
 
-  const { equipment_id, quantity_requested, purpose, required_date, expected_return_date, notes } = req.body || {};
+  const {
+    equipment_id,
+    quantity_requested,
+    purpose,
+    booking_mode,
+    scheduled_at,
+    expected_return_at,
+    required_date,
+    expected_return_date,
+    notes,
+  } = req.body || {};
+
   const equipmentId = Number(equipment_id);
-  const qty = Number(quantity_requested);
+  const qty = Number(quantity_requested || 1);
   const cleanPurpose = String(purpose || '').trim();
-  const cleanRequiredDate = String(required_date || '').trim();
-  const cleanReturnDate = String(expected_return_date || '').trim();
+  const mode = String(booking_mode || 'NOW').toUpperCase() === 'SCHEDULED' ? 'SCHEDULED' : 'NOW';
+  const cleanScheduledAt = String(scheduled_at || '').trim();
+  const cleanExpectedReturnAt = String(expected_return_at || '').trim();
+
+  const today = new Date().toISOString().slice(0, 10);
+  let cleanRequiredDate = String(required_date || '').trim();
+  if (!cleanRequiredDate) {
+    cleanRequiredDate =
+      mode === 'SCHEDULED' && /^\d{4}-\d{2}-\d{2}/.test(cleanScheduledAt) ? cleanScheduledAt.slice(0, 10) : today;
+  }
+
+  let cleanReturnDate = String(expected_return_date || '').trim();
+  if (!cleanReturnDate) {
+    cleanReturnDate =
+      /^\d{4}-\d{2}-\d{2}/.test(cleanExpectedReturnAt) ? cleanExpectedReturnAt.slice(0, 10) : cleanRequiredDate;
+  }
+
+  const effectiveScheduledAt =
+    mode === 'SCHEDULED'
+      ? cleanScheduledAt
+      : cleanScheduledAt || new Date().toISOString().slice(0, 16);
+
   const cleanNotes = String(notes || '').trim();
 
   if (!equipmentId || !Number.isInteger(qty) || qty <= 0) {
     res.status(400).json({ error: 'Valid equipment selection and a positive integer quantity are required.' });
     return;
   }
-  if (!cleanPurpose || cleanPurpose.length < 5) {
-    res.status(400).json({ error: 'Please provide a clear official purpose for borrowing this equipment.' });
+  if (!cleanPurpose || cleanPurpose.length < 3) {
+    res.status(400).json({ error: 'Please provide a clear purpose for booking this equipment.' });
+    return;
+  }
+  if (mode === 'SCHEDULED' && !cleanScheduledAt) {
+    res.status(400).json({ error: 'Please select a scheduled date and time for your booking.' });
     return;
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanRequiredDate) || !/^\d{4}-\d{2}-\d{2}$/.test(cleanReturnDate)) {
@@ -224,11 +276,11 @@ router.post('/requisitions', (req: AuthenticatedRequest, res) => {
     return;
   }
 
-  const equipmentRow = db.prepare('SELECT id, name FROM equipment WHERE id = ?').get(equipmentId) as
-    | { id: number; name: string }
+  const equipmentRow = db.prepare('SELECT id, name, is_active FROM equipment WHERE id = ?').get(equipmentId) as
+    | { id: number; name: string; is_active: number }
     | undefined;
-  if (!equipmentRow) {
-    res.status(404).json({ error: 'Requested equipment catalog item does not exist.' });
+  if (!equipmentRow || equipmentRow.is_active !== 1) {
+    res.status(404).json({ error: 'Requested equipment catalog item is unavailable or disabled.' });
     return;
   }
 
@@ -270,13 +322,17 @@ router.post('/requisitions', (req: AuthenticatedRequest, res) => {
     const reqInsert = db.prepare(`
       INSERT INTO requisitions (
         requisition_number, staff_id, department_id, purpose,
+        booking_mode, scheduled_at, expected_return_at,
         required_date, expected_return_date, notes, status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING')
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING')
     `).run(
       reqNumber,
       req.user!.id,
       req.user!.department_id,
       cleanPurpose,
+      mode,
+      effectiveScheduledAt,
+      cleanExpectedReturnAt || cleanReturnDate,
       cleanRequiredDate,
       cleanReturnDate,
       cleanNotes
@@ -293,25 +349,39 @@ router.post('/requisitions', (req: AuthenticatedRequest, res) => {
       action: 'REQUISITION_SUBMITTED',
       entityType: 'requisition',
       entityId: requisitionId,
-      description: `${req.user!.full_name} (${req.user!.staff_number}) submitted ${reqNumber} for ${qty}x ${equipmentRow.name}.`,
+      description: `${req.user!.full_name} (${req.user!.staff_number}) submitted ${mode} booking ${reqNumber} for ${qty}x ${equipmentRow.name}.`,
       ipAddress: ip,
     });
 
     return { requisitionId, reqNumber };
   }).immediate();
 
+  const scheduleSummary = mode === 'SCHEDULED' ? `Scheduled for ${effectiveScheduledAt.replace('T', ' ')}` : 'Book Now (Immediate)';
+  const notifTitle = `New Booking Request: ${created.reqNumber}`;
+  const notifMsg = `${req.user.full_name} (${req.user.department_name}, ${req.user.telephone}) booked ${qty}x ${equipmentRow.name} (${scheduleSummary}). Purpose: "${cleanPurpose}".`;
+
   notifyAllAdmins({
     type: 'NEW_REQUISITION',
-    title: `New Equipment Requisition: ${created.reqNumber}`,
-    message: `${req.user.full_name} (${req.user.department_name}) requested ${qty}x ${equipmentRow.name} for "${cleanPurpose}".`,
+    title: notifTitle,
+    message: notifMsg,
     relatedEntityType: 'requisition',
     relatedEntityId: created.requisitionId,
     sendEmail: true,
+    sendSms: true,
+  });
+
+  notifyItSupportMailList({
+    title: notifTitle,
+    message: notifMsg,
+    relatedEntityType: 'requisition',
+    relatedEntityId: created.requisitionId,
   });
 
   res.status(201).json({
     id: created.requisitionId,
     requisition_number: created.reqNumber,
+    booking_mode: mode,
+    scheduled_at: effectiveScheduledAt,
     status: 'PENDING',
   });
 });

@@ -5,6 +5,8 @@ import { db } from './db.ts';
 export interface AuthUser {
   id: number;
   staff_number: string;
+  first_name: string;
+  last_name: string;
   full_name: string;
   department_id: number;
   department_name: string;
@@ -15,6 +17,8 @@ export interface AuthUser {
   username: string;
   role: 'ADMIN' | 'STAFF';
   is_active: number;
+  is_verified: number;
+  auth_provider: string;
   must_change_password: number;
 }
 
@@ -124,8 +128,10 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
   const tokenHash = hashSessionToken(rawToken);
   const row = db.prepare(`
     SELECT s.token_hash, s.expires_at, s.revoked_at,
-           u.id, u.staff_number, u.full_name, u.department_id, d.name AS department_name, d.code AS department_code,
-           u.job_title, u.email, u.telephone, u.username, u.role, u.is_active, u.must_change_password
+           u.id, u.staff_number, u.first_name, u.last_name, u.full_name, u.department_id,
+           d.name AS department_name, d.code AS department_code,
+           u.job_title, u.email, u.telephone, u.username, u.role, u.is_active,
+           u.is_verified, u.auth_provider, u.must_change_password
     FROM sessions s
     JOIN users u ON u.id = s.user_id
     JOIN departments d ON d.id = u.department_id
@@ -144,10 +150,19 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
     res.status(403).json({ error: 'Account has been deactivated. Contact the IT Administrator.' });
     return;
   }
+  if (row.is_verified !== 1 && row.role !== 'ADMIN') {
+    res.status(403).json({
+      error: 'Account activation via email or OTP is required before accessing the dashboard.',
+      requiresActivation: true,
+    });
+    return;
+  }
 
   req.user = {
     id: row.id,
     staff_number: row.staff_number,
+    first_name: row.first_name,
+    last_name: row.last_name,
     full_name: row.full_name,
     department_id: row.department_id,
     department_name: row.department_name,
@@ -158,6 +173,8 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
     username: row.username,
     role: row.role,
     is_active: row.is_active,
+    is_verified: row.is_verified,
+    auth_provider: row.auth_provider,
     must_change_password: row.must_change_password,
   };
   req.sessionTokenHash = tokenHash;

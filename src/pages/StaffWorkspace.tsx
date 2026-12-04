@@ -1,17 +1,20 @@
 import {
   AlertTriangle,
   ArrowRight,
+  CalendarClock,
   CheckCircle2,
   ClipboardList,
   Clock,
   Laptop,
+  Layers,
   Search,
+  Zap,
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { NotificationsView, ProfileAndSecurityView } from '../components/NotificationsAndProfile';
 import { StatusTag, formatDateOnly, formatDateTime } from '../components/StatusText';
 import { ApiError, apiFetch } from '../lib/api';
-import type { EquipmentCategory, EquipmentModel, UserProfile } from '../types';
+import type { CategoryStockItem, EquipmentCategory, EquipmentModel, UserProfile } from '../types';
 
 export type StaffSection =
   | 'dashboard'
@@ -39,6 +42,7 @@ export function StaffWorkspace({
   onUnreadChange: (count: number) => void;
 }) {
   const [selectedEquipmentForRequest, setSelectedEquipmentForRequest] = useState<number | null>(null);
+  const [selectedCategoryForRequest, setSelectedCategoryForRequest] = useState<number | null>(null);
 
   if (section === 'notifications') {
     return <NotificationsView onUnreadChange={onUnreadChange} />;
@@ -50,6 +54,7 @@ export function StaffWorkspace({
     return (
       <StaffAvailableEquipment
         onRequestEquipment={(eqId) => {
+          setSelectedCategoryForRequest(null);
           setSelectedEquipmentForRequest(eqId);
           onNavigate('request');
         }}
@@ -61,8 +66,10 @@ export function StaffWorkspace({
       <StaffRequestForm
         user={user}
         preselectedEquipmentId={selectedEquipmentForRequest}
+        preselectedCategoryId={selectedCategoryForRequest}
         onSubmitted={() => {
           setSelectedEquipmentForRequest(null);
+          setSelectedCategoryForRequest(null);
           onNavigate('requisitions');
         }}
       />
@@ -73,12 +80,28 @@ export function StaffWorkspace({
   if (section === 'borrowed') return <StaffBorrowedItems />;
   if (section === 'history') return <StaffBorrowingHistory />;
 
-  return <StaffDashboardHome onNavigate={onNavigate} />;
+  return (
+    <StaffDashboardHome
+      onNavigate={onNavigate}
+      onBookCategory={(catId) => {
+        setSelectedEquipmentForRequest(null);
+        setSelectedCategoryForRequest(catId);
+        onNavigate('request');
+      }}
+    />
+  );
 }
 
-function StaffDashboardHome({ onNavigate }: { onNavigate: (sec: StaffSection) => void }) {
+function StaffDashboardHome({
+  onNavigate,
+  onBookCategory,
+}: {
+  onNavigate: (sec: StaffSection) => void;
+  onBookCategory: (categoryId: number) => void;
+}) {
   const [data, setData] = useState<{
     stats: { pendingRequisitions: number; activeReservations: number; borrowedCount: number; overdueCount: number };
+    categoryStock?: CategoryStockItem[];
     borrowedItems: Array<Record<string, unknown>>;
     activeReservations: Array<Record<string, unknown>>;
     recentNotifications: Array<Record<string, unknown>>;
@@ -101,15 +124,15 @@ function StaffDashboardHome({ onNavigate }: { onNavigate: (sec: StaffSection) =>
         <div>
           <h2 className="text-xl font-bold text-slate-900">Staff Equipment Dashboard</h2>
           <p className="text-sm text-slate-600 mt-0.5">
-            Track your active requisitions, approved IT reservations, and borrowed hospital equipment.
+            View live item categories in stock, book equipment for immediate or scheduled use, and track active loans.
           </p>
         </div>
         <button
           type="button"
           onClick={() => onNavigate('request')}
-          className="w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md transition-colors whitespace-nowrap"
+          className="w-full sm:w-auto min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-md transition-colors whitespace-nowrap"
         >
-          <span>Request Equipment</span>
+          <span>Book for Item</span>
           <ArrowRight className="w-4 h-4" aria-hidden="true" />
         </button>
       </div>
@@ -157,6 +180,61 @@ function StaffDashboardHome({ onNavigate }: { onNavigate: (sec: StaffSection) =>
           <div className="mt-3 text-xs text-slate-500">
             {data.stats.overdueCount > 0 ? 'Immediate IT return required' : 'All returns on schedule'}
           </div>
+        </div>
+      </div>
+
+      {/* Item Categories in Stock */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <Layers className="w-4 h-4 text-[#2563EB]" aria-hidden="true" />
+              <span>Item Categories in Stock</span>
+            </h3>
+            <p className="text-xs text-slate-500">Tap any category card to book equipment directly.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('available')}
+            className="text-xs font-semibold text-[#2563EB] hover:underline"
+          >
+            Browse Full Catalog
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+          {(data.categoryStock || []).map((cat) => {
+            const avail = Number(cat.available_units || 0);
+            const total = Number(cat.total_units || 0);
+            const borrowed = Number(cat.borrowed_units || 0);
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => onBookCategory(cat.id)}
+                className="text-left bg-white border border-slate-200 hover:border-[#2563EB] rounded-lg p-4 transition-all shadow-2xs hover:shadow-sm group"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[11px] font-semibold text-[#2563EB] bg-indigo-50 px-2 py-0.5 rounded">
+                    {cat.code_prefix}
+                  </span>
+                  <span
+                    className={`font-mono text-xs font-bold tabular-nums ${
+                      avail > 0 ? 'text-emerald-700' : 'text-slate-400'
+                    }`}
+                  >
+                    {avail} Avail
+                  </span>
+                </div>
+                <div className="mt-2.5 text-sm font-bold text-slate-900 group-hover:text-[#2563EB] transition-colors truncate">
+                  {cat.name}
+                </div>
+                <div className="mt-1 text-[11px] text-slate-500 font-mono tabular-nums">
+                  Stock: {total} · Borrowed: {borrowed}
+                </div>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -413,21 +491,27 @@ function StaffAvailableEquipment({ onRequestEquipment }: { onRequestEquipment: (
 function StaffRequestForm({
   user,
   preselectedEquipmentId,
+  preselectedCategoryId,
   onSubmitted,
 }: {
   user: UserProfile;
   preselectedEquipmentId: number | null;
+  preselectedCategoryId: number | null;
   onSubmitted: () => void;
 }) {
   const [categories, setCategories] = useState<EquipmentCategory[]>([]);
   const [equipmentList, setEquipmentList] = useState<EquipmentModel[]>([]);
-  const [categoryId, setCategoryId] = useState('');
+  const [categoryId, setCategoryId] = useState(preselectedCategoryId ? String(preselectedCategoryId) : '');
   const [equipmentId, setEquipmentId] = useState(preselectedEquipmentId ? String(preselectedEquipmentId) : '');
   const [quantity, setQuantity] = useState('1');
   const [purpose, setPurpose] = useState('');
-  const today = new Date().toISOString().slice(0, 10);
-  const [requiredDate, setRequiredDate] = useState(today);
-  const [expectedReturnDate, setExpectedReturnDate] = useState(today);
+  const [bookingMode, setBookingMode] = useState<'NOW' | 'SCHEDULED'>('NOW');
+  const nowLocal = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  const tomorrowLocal = new Date(Date.now() + 24 * 3600000 - new Date().getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 16);
+  const [scheduledAt, setScheduledAt] = useState(nowLocal);
+  const [expectedReturnAt, setExpectedReturnAt] = useState(tomorrowLocal);
   const [notes, setNotes] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
@@ -445,9 +529,13 @@ function StaffRequestForm({
           setCategoryId(String(match.category_id));
           setEquipmentId(String(match.id));
         }
+      } else if (preselectedCategoryId) {
+        setCategoryId(String(preselectedCategoryId));
+        const firstInCat = res.equipment.find((e) => e.category_id === preselectedCategoryId);
+        if (firstInCat) setEquipmentId(String(firstInCat.id));
       }
     });
-  }, [preselectedEquipmentId]);
+  }, [preselectedEquipmentId, preselectedCategoryId]);
 
   const filteredEquipment = categoryId
     ? equipmentList.filter((e) => String(e.category_id) === categoryId)
@@ -462,19 +550,28 @@ function StaffRequestForm({
     setSubmitting(true);
 
     try {
+      const effectiveStart = bookingMode === 'SCHEDULED' ? scheduledAt : nowLocal;
+      const requiredDate = effectiveStart.slice(0, 10);
+      const returnDate = expectedReturnAt ? expectedReturnAt.slice(0, 10) : requiredDate;
+
       const res = await apiFetch<{ requisition_number: string }>('/api/staff/requisitions', {
         method: 'POST',
         body: JSON.stringify({
           equipment_id: Number(equipmentId),
           quantity_requested: Number(quantity),
           purpose,
+          booking_mode: bookingMode,
+          scheduled_at: effectiveStart,
+          expected_return_at: expectedReturnAt,
           required_date: requiredDate,
-          expected_return_date: expectedReturnDate,
+          expected_return_date: returnDate,
           notes,
         }),
       });
-      setSuccessMsg(`Requisition ${res.requisition_number} submitted with status PENDING. IT Department has been notified.`);
-      setTimeout(() => onSubmitted(), 900);
+      setSuccessMsg(
+        `Booking ${res.requisition_number} submitted (${bookingMode === 'SCHEDULED' ? 'Scheduled' : 'Book Now'}). Email & SMS notifications dispatched to ictsupport@lubagahospital.org.`
+      );
+      setTimeout(() => onSubmitted(), 1100);
     } catch (err) {
       if (err instanceof ApiError && err.data?.unavailable) {
         setUnavailableNotice({
@@ -482,7 +579,7 @@ function StaffRequestForm({
           earliestReturn: (err.data.earliestExpectedReturn as string | null) || null,
         });
       } else {
-        setError(err instanceof Error ? err.message : 'Unable to submit requisition.');
+        setError(err instanceof Error ? err.message : 'Unable to submit booking request.');
       }
     } finally {
       setSubmitting(false);
@@ -492,9 +589,9 @@ function StaffRequestForm({
   return (
     <div className="max-w-3xl space-y-6">
       <div>
-        <h2 className="text-xl font-bold text-slate-900">Equipment Requisition Form</h2>
+        <h2 className="text-xl font-bold text-slate-900">Book for Item</h2>
         <p className="text-sm text-slate-600 mt-0.5">
-          Submit a formal borrowing request. Availability is validated in real time against IT Department custody records.
+          Select an item category and item, describe your purpose, and book immediately or schedule via calendar date &amp; time.
         </p>
       </div>
 
@@ -533,21 +630,21 @@ function StaffRequestForm({
             <span className="font-mono font-semibold text-slate-900">{user.staff_number}</span>
           </div>
           <div>
-            <span className="text-slate-500 block">Department</span>
+            <span className="text-slate-500 block">Service Element / Dept</span>
             <span className="font-semibold text-slate-900">{user.department_name}</span>
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Equipment Category</label>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Item Category</label>
             <select
               value={categoryId}
               onChange={(e) => {
                 setCategoryId(e.target.value);
                 setEquipmentId('');
               }}
-              className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]"
+              className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm text-slate-900 border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
             >
               <option value="">All Categories</option>
               {categories.map((c) => (
@@ -558,7 +655,7 @@ function StaffRequestForm({
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Equipment Name</label>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Item</label>
             <select
               required
               value={equipmentId}
@@ -566,9 +663,9 @@ function StaffRequestForm({
                 setEquipmentId(e.target.value);
                 setUnavailableNotice(null);
               }}
-              className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]"
+              className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm text-slate-900 border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
             >
-              <option value="">Select equipment...</option>
+              <option value="">Select item...</option>
               {filteredEquipment.map((eq) => (
                 <option key={eq.id} value={eq.id}>
                   {eq.name} ({eq.available_units || 0} available)
@@ -578,21 +675,64 @@ function StaffRequestForm({
           </div>
         </div>
 
+        {/* Item Description Panel */}
         {selectedModel && (
-          <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-            <span>
-              Catalog: <strong className="text-slate-900">{selectedModel.name}</strong> ·{' '}
-              {[selectedModel.brand, selectedModel.model].filter(Boolean).join(' ') || 'Standard'}
-            </span>
-            <span className="font-mono tabular-nums">
-              Available units: <strong>{selectedModel.available_units || 0}</strong>
-            </span>
+          <div className="rounded-lg bg-slate-50 border border-slate-200 p-4 space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-900">
+                {selectedModel.name}{' '}
+                {[selectedModel.brand, selectedModel.model].filter(Boolean).length > 0 &&
+                  `(${[selectedModel.brand, selectedModel.model].filter(Boolean).join(' ')})`}
+              </span>
+              <span
+                className={`font-mono text-xs font-bold tabular-nums px-2 py-0.5 rounded ${
+                  Number(selectedModel.available_units || 0) > 0
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-red-100 text-red-800'
+                }`}
+              >
+                {selectedModel.available_units || 0} in stock
+              </span>
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              <strong className="text-slate-700">Item Description:</strong>{' '}
+              {selectedModel.description || `${selectedModel.category_name} equipment ready for hospital deployment.`}
+            </p>
           </div>
         )}
 
+        {/* Book Now OR Schedule Toggle */}
+        <div className="space-y-3">
+          <label className="block text-xs font-semibold text-slate-700">Booking Option</label>
+          <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-lg border border-slate-200">
+            <button
+              type="button"
+              onClick={() => setBookingMode('NOW')}
+              className={`min-h-[44px] sm:min-h-[40px] flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold rounded-md transition-colors ${
+                bookingMode === 'NOW' ? 'bg-[#0B0B14] text-white shadow-sm' : 'text-slate-700 hover:text-slate-900'
+              }`}
+            >
+              <Zap className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Book Now (Immediate)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setBookingMode('SCHEDULED')}
+              className={`min-h-[44px] sm:min-h-[40px] flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold rounded-md transition-colors ${
+                bookingMode === 'SCHEDULED'
+                  ? 'bg-[#2563EB] text-white shadow-sm'
+                  : 'text-slate-700 hover:text-slate-900'
+              }`}
+            >
+              <CalendarClock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Schedule (Date &amp; Time)</span>
+            </button>
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Quantity Requested</label>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Quantity</label>
             <input
               type="number"
               required
@@ -600,62 +740,71 @@ function StaffRequestForm({
               max={50}
               value={quantity}
               onChange={(e) => setQuantity(e.target.value)}
-              className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm border border-slate-300 rounded-md font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]"
+              className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm text-slate-900 border border-slate-300 rounded-md font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
             />
           </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Required Date</label>
+          {bookingMode === 'SCHEDULED' && (
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Scheduled Date &amp; Time</label>
+              <input
+                type="datetime-local"
+                required
+                value={scheduledAt}
+                onChange={(e) => setScheduledAt(e.target.value)}
+                className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm text-slate-900 border border-slate-300 rounded-md tabular-nums focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+              />
+            </div>
+          )}
+          <div className={bookingMode === 'NOW' ? 'sm:col-span-2' : ''}>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Expected Return Date &amp; Time</label>
             <input
-              type="date"
+              type="datetime-local"
               required
-              value={requiredDate}
-              onChange={(e) => setRequiredDate(e.target.value)}
-              className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm border border-slate-300 rounded-md tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Expected Return Date</label>
-            <input
-              type="date"
-              required
-              min={requiredDate}
-              value={expectedReturnDate}
-              onChange={(e) => setExpectedReturnDate(e.target.value)}
-              className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm border border-slate-300 rounded-md tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]"
+              min={bookingMode === 'SCHEDULED' ? scheduledAt : nowLocal}
+              value={expectedReturnAt}
+              onChange={(e) => setExpectedReturnAt(e.target.value)}
+              className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm text-slate-900 border border-slate-300 rounded-md tabular-nums focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
             />
           </div>
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-slate-700 mb-1">Official Purpose of Requisition</label>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">Purpose</label>
           <textarea
             required
             rows={3}
             value={purpose}
             onChange={(e) => setPurpose(e.target.value)}
-            placeholder="Describe the hospital duty, clinical conference, ward audit, or administrative event..."
-            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]"
+            placeholder="Describe the hospital duty, clinical conference, ward round, or administrative event..."
+            className="w-full px-3 py-2 text-sm text-slate-900 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
           />
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-slate-700 mb-1">Additional Notes (Optional)</label>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">Additional Notes (Optional)</label>
           <input
             type="text"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="e.g., Need HDMI adapter or extension cable included if possible"
-            className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#0B1F3A]"
+            className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-sm text-slate-900 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
           />
         </div>
 
-        <div className="pt-2 flex justify-end">
+        <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100">
+          <span className="text-xs text-slate-500">
+            Submitting dispatches Email &amp; SMS alert to <strong className="text-slate-700">ictsupport@lubagahospital.org</strong>.
+          </span>
           <button
             type="submit"
             disabled={submitting}
-            className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-5 py-2.5 bg-[#0B1F3A] hover:bg-[#14325B] text-white text-sm font-semibold rounded-md transition-colors disabled:opacity-50"
+            className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-5 py-2.5 bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold rounded-md transition-colors disabled:opacity-50"
           >
-            {submitting ? 'Submitting Requisition...' : 'Submit Requisition'}
+            {submitting
+              ? 'Submitting Booking...'
+              : bookingMode === 'SCHEDULED'
+                ? 'Submit Scheduled Booking'
+                : 'Submit Book Now Request'}
           </button>
         </div>
       </form>

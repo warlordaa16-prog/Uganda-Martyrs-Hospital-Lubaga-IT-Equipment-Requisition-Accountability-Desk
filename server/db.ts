@@ -249,11 +249,79 @@ export function initDatabase(): void {
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS outbound_dispatches (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      channel TEXT NOT NULL CHECK (channel IN ('EMAIL', 'SMS')),
+      recipient TEXT NOT NULL,
+      subject TEXT NOT NULL DEFAULT '',
+      body TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'SENT', 'FAILED', 'QUEUED_NO_GATEWAY')),
+      error TEXT NOT NULL DEFAULT '',
+      related_entity_type TEXT NOT NULL DEFAULT '',
+      related_entity_id INTEGER,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     CREATE INDEX IF NOT EXISTS idx_units_equipment_status ON equipment_units(equipment_id, status);
     CREATE INDEX IF NOT EXISTS idx_requisitions_staff_status ON requisitions(staff_id, status);
     CREATE INDEX IF NOT EXISTS idx_issuances_staff_status ON issuances(staff_id, status);
     CREATE INDEX IF NOT EXISTS idx_notifications_user_read ON notifications(user_id, is_read);
     CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_outbound_created ON outbound_dispatches(created_at DESC);
+  `);
+
+  const ensureColumn = (table: string, column: string, definition: string) => {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
+  };
+
+  // Users: first/last name, OTP/email activation gate, and Active Directory binding
+  ensureColumn('users', 'first_name', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('users', 'last_name', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('users', 'is_verified', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn('users', 'activation_otp_hash', 'TEXT');
+  ensureColumn('users', 'activation_otp_expires_at', 'TEXT');
+  ensureColumn('users', 'activation_token_hash', 'TEXT');
+  ensureColumn('users', 'auth_provider', "TEXT NOT NULL DEFAULT 'LOCAL'");
+  ensureColumn('users', 'ad_dn', "TEXT NOT NULL DEFAULT ''");
+
+  // Equipment & categories: support disable item / disable category
+  ensureColumn('equipment', 'is_active', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn('equipment_categories', 'is_active', 'INTEGER NOT NULL DEFAULT 1');
+
+  // Requisitions: support Book Now vs Scheduled (calendar date + time)
+  ensureColumn('requisitions', 'booking_mode', "TEXT NOT NULL DEFAULT 'NOW'");
+  ensureColumn('requisitions', 'scheduled_at', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('requisitions', 'expected_return_at', "TEXT NOT NULL DEFAULT ''");
+
+  // Issuances: support selecting another staff member or typing recipient name
+  ensureColumn('issuances', 'issued_to_name', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('issuances', 'issued_to_staff_id', 'INTEGER');
+
+  // Returns: support acknowledgment checkbox, free-text returned_by_name, and 24h TAT calculation
+  ensureColumn('returns', 'acknowledged_return', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn('returns', 'returned_by_name', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('returns', 'tat_hours', 'REAL');
+  ensureColumn('returns', 'tat_exceeded', 'INTEGER NOT NULL DEFAULT 0');
+
+  // Notifications: SMS tracking alongside email
+  ensureColumn('notifications', 'sms_status', "TEXT NOT NULL DEFAULT 'NOT_APPLICABLE'");
+  ensureColumn('notifications', 'sms_error', "TEXT NOT NULL DEFAULT ''");
+
+  // Backfill first_name / last_name for any existing user rows
+  db.exec(`
+    UPDATE users
+    SET first_name = CASE
+          WHEN instr(trim(full_name), ' ') > 0 THEN substr(trim(full_name), 1, instr(trim(full_name), ' ') - 1)
+          ELSE trim(full_name)
+        END,
+        last_name = CASE
+          WHEN instr(trim(full_name), ' ') > 0 THEN trim(substr(trim(full_name), instr(trim(full_name), ' ') + 1))
+          ELSE ''
+        END
+    WHERE first_name = '' AND full_name != '';
   `);
 
   // Seed hospital reference departments & initial equipment categories only if empty.
@@ -278,36 +346,45 @@ export function initDatabase(): void {
     seedDepartments();
   }
 
-  const catCount = (db.prepare('SELECT COUNT(*) as cnt FROM equipment_categories').get() as { cnt: number }).cnt;
-  if (catCount === 0) {
-    const insertCat = db.prepare(
-      'INSERT INTO equipment_categories (name, code_prefix, description) VALUES (?, ?, ?)'
-    );
-    const seedCategories = db.transaction(() => {
-      insertCat.run('Laptops', 'LAP', 'Portable hospital workstations and laptops');
-      insertCat.run('Projectors', 'PROJ', 'Presentation and clinical conference projectors');
-      insertCat.run('Speakers', 'SPK', 'Portable PA and conference speakers');
-      insertCat.run('TV Cables', 'TVC', 'Television and coaxial display cables');
-      insertCat.run('HDMI Cables', 'HDMI', 'High-definition digital video cables');
-      insertCat.run('VGA Cables', 'VGA', 'Analog VGA display interconnect cables');
-      insertCat.run('Extension Cables', 'EXT', 'Surge-protected multi-socket power extensions');
-      insertCat.run('Monitors', 'MON', 'Desktop LCD/LED display monitors');
-      insertCat.run('Keyboards', 'KBD', 'USB and wireless keyboards');
-      insertCat.run('Computer Mice', 'MSE', 'USB and wireless optical mice');
-      insertCat.run('Network Devices', 'NET', 'Switches, routers, Wi-Fi access points, and Ethernet patch cables');
-      insertCat.run('Other IT Accessories', 'ACC', 'Adapters, dongles, webcams, presenters, and misc accessories');
-    });
-    seedCategories();
-  }
+  const insertCatIgnore = db.prepare(
+    'INSERT OR IGNORE INTO equipment_categories (name, code_prefix, description) VALUES (?, ?, ?)'
+  );
+  const seedCategories = db.transaction(() => {
+    insertCatIgnore.run('Laptops', 'LAP', 'Portable hospital workstations and laptops');
+    insertCatIgnore.run('Desktops', 'DESK', 'Desktop computers and workstation towers');
+    insertCatIgnore.run('USB Mic', 'MIC', 'USB conference and clinical dictation microphones');
+    insertCatIgnore.run('PA Speakers', 'PASP', 'Public address and conference hall speakers');
+    insertCatIgnore.run('Projectors', 'PROJ', 'Presentation and clinical conference projectors');
+    insertCatIgnore.run('Speakers', 'SPK', 'Portable PA and conference speakers');
+    insertCatIgnore.run('TV Cables', 'TVC', 'Television and coaxial display cables');
+    insertCatIgnore.run('HDMI Cables', 'HDMI', 'High-definition digital video cables');
+    insertCatIgnore.run('VGA Cables', 'VGA', 'Analog VGA display interconnect cables');
+    insertCatIgnore.run('Extension Cables', 'EXT', 'Surge-protected multi-socket power extensions');
+    insertCatIgnore.run('Monitors', 'MON', 'Desktop LCD/LED display monitors');
+    insertCatIgnore.run('Keyboards', 'KBD', 'USB and wireless keyboards');
+    insertCatIgnore.run('Computer Mice', 'MSE', 'USB and wireless optical mice');
+    insertCatIgnore.run('Network Devices', 'NET', 'Switches, routers, Wi-Fi access points, and Ethernet patch cables');
+    insertCatIgnore.run('Other IT Accessories', 'ACC', 'Adapters, dongles, webcams, presenters, and misc accessories');
+  });
+  seedCategories();
 
   const settingsDefaults: Record<string, string> = {
     hospital_name: "Uganda Martyrs' Hospital Lubaga",
     department_name: 'Information Technology Department',
+    it_notification_email: process.env.IT_NOTIFICATION_EMAIL || 'ictsupport@lubagahospital.org',
+    it_notification_phone: process.env.IT_NOTIFICATION_PHONE || '+256414000000',
     reservation_expiry_hours: '24',
     require_biometric_for_sensitive_admin: 'false',
     return_reminder_hours: '24',
     max_login_attempts: '5',
     lockout_minutes: '15',
+    ad_enabled: process.env.AD_LDAP_URL ? 'true' : 'false',
+    ad_ldap_url: process.env.AD_LDAP_URL || '',
+    ad_domain: process.env.AD_DOMAIN || 'lubagahospital.org',
+    ad_base_dn: process.env.AD_BASE_DN || 'dc=lubagahospital,dc=org',
+    ad_auto_provision: 'true',
+    azure_ad_tenant_id: process.env.AZURE_AD_TENANT_ID || '',
+    azure_ad_client_id: process.env.AZURE_AD_CLIENT_ID || '',
   };
   const insertSetting = db.prepare('INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)');
   for (const [k, v] of Object.entries(settingsDefaults)) {
@@ -339,11 +416,13 @@ export function initDatabase(): void {
 
         db.prepare(`
           INSERT INTO users (
-            staff_number, full_name, department_id, job_title, email, telephone,
-            username, password_hash, role, is_active, must_change_password
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ADMIN', 1, 0)
+            staff_number, first_name, last_name, full_name, department_id, job_title, email, telephone,
+            username, password_hash, role, is_active, is_verified, must_change_password, auth_provider
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ADMIN', 1, 1, 0, 'LOCAL')
         `).run(
           'LUB-IT-001',
+          'IT',
+          'Administrator',
           'IT Administrator',
           deptId,
           'IT Systems Administrator',

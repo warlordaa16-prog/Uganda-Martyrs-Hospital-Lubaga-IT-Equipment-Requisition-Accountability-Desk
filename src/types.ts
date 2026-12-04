@@ -1,6 +1,8 @@
 export interface UserProfile {
   id: number;
   staff_number: string;
+  first_name?: string;
+  last_name?: string;
   full_name: string;
   department_id: number;
   department_name: string;
@@ -11,6 +13,8 @@ export interface UserProfile {
   username: string;
   role: 'ADMIN' | 'STAFF';
   is_active: number;
+  is_verified?: number;
+  auth_provider?: string;
   must_change_password: number;
   last_login_at: string | null;
   biometric_count: number;
@@ -36,6 +40,17 @@ export interface EquipmentCategory {
   unit_count?: number;
 }
 
+export interface CategoryStockItem {
+  id: number;
+  name: string;
+  code_prefix: string;
+  description: string;
+  total_units: number;
+  available_units: number;
+  reserved_units?: number;
+  borrowed_units: number;
+}
+
 export interface EquipmentModel {
   id: number;
   category_id: number;
@@ -45,6 +60,7 @@ export interface EquipmentModel {
   brand: string;
   model: string;
   description: string;
+  is_active?: number;
   total_units: number;
   available_units: number;
   reserved_units: number;
