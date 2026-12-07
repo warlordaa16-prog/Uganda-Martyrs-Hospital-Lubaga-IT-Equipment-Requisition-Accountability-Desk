@@ -1,30 +1,49 @@
-const SESSION_STORAGE_KEY = 'lubaga_it_session_token';
+const LEGACY_STORAGE_KEY = 'lubaga_it_session_token';
 
-function readStoredToken(): string | null {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      return window.localStorage.getItem(SESSION_STORAGE_KEY);
-    }
-  } catch {
-    // Ignore storage access errors in restricted contexts
+// Clean up any legacy localStorage token from prior versions so tokens are never persisted in Web Storage
+try {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
   }
-  return null;
+} catch {
+  // Ignore storage access errors in restricted contexts
 }
 
-let accessToken: string | null = readStoredToken();
+let accessToken: string | null = null;
+type UnauthorizedListener = (message: string) => void;
+const unauthorizedListeners = new Set<UnauthorizedListener>();
+
+const PUBLIC_AUTH_PATHS = new Set([
+  '/api/auth/setup-status',
+  '/api/auth/setup-admin',
+  '/api/auth/register',
+  '/api/auth/verify-activation',
+  '/api/auth/resend-activation',
+  '/api/auth/login',
+  '/api/auth/ad-login',
+  '/api/auth/webauthn/login-options',
+  '/api/auth/webauthn/login-verify',
+  '/api/auth/logout',
+  '/api/auth/me',
+]);
+
+export function onUnauthorizedSession(listener: UnauthorizedListener): () => void {
+  unauthorizedListeners.add(listener);
+  return () => {
+    unauthorizedListeners.delete(listener);
+  };
+}
 
 export function setAccessToken(token: string | null): void {
   accessToken = token;
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      if (token) {
-        window.localStorage.setItem(SESSION_STORAGE_KEY, token);
-      } else {
-        window.localStorage.removeItem(SESSION_STORAGE_KEY);
+  if (!token) {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.removeItem(LEGACY_STORAGE_KEY);
       }
+    } catch {
+      // Ignore storage access errors
     }
-  } catch {
-    // Ignore storage access errors in restricted contexts
   }
 }
 
@@ -61,6 +80,7 @@ export async function apiFetch<T>(
 
   const res = await fetch(path, {
     ...options,
+    credentials: 'include',
     headers,
   });
 
@@ -76,6 +96,13 @@ export async function apiFetch<T>(
 
   if (!res.ok) {
     const errMsg = typeof parsed.error === 'string' ? parsed.error : `Request failed (${res.status})`;
+    const cleanPath = path.split('?')[0];
+    if (res.status === 401 && !PUBLIC_AUTH_PATHS.has(cleanPath)) {
+      setAccessToken(null);
+      for (const listener of unauthorizedListeners) {
+        listener(errMsg);
+      }
+    }
     throw new ApiError(errMsg, res.status, parsed);
   }
 
@@ -89,9 +116,18 @@ export async function downloadAuthenticatedFile(path: string, fallbackFilename: 
   if (accessToken) {
     headers.set('Authorization', `Bearer ${accessToken}`);
   }
-  const res = await fetch(path, { headers });
+  const res = await fetch(path, {
+    credentials: 'include',
+    headers,
+  });
   if (!res.ok) {
     const errText = await res.text();
+    if (res.status === 401) {
+      setAccessToken(null);
+      for (const listener of unauthorizedListeners) {
+        listener('Session expired or signed out. Please sign in again.');
+      }
+    }
     throw new Error(errText || 'Failed to download file.');
   }
 

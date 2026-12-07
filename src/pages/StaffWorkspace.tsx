@@ -107,12 +107,39 @@ function StaffDashboardHome({
     recentNotifications: Array<Record<string, unknown>>;
   } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+
+  async function loadDashboard() {
+    setLoading(true);
+    setLoadError('');
+    try {
+      const res = await apiFetch<typeof data>('/api/staff/dashboard');
+      setData(res);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Unable to load equipment dashboard.');
+    } finally {
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
-    apiFetch<typeof data>('/api/staff/dashboard')
-      .then((res) => setData(res))
-      .finally(() => setLoading(false));
+    void loadDashboard();
   }, []);
+
+  if (loadError && !data) {
+    return (
+      <div className="bg-white border border-red-200 rounded-lg p-6 space-y-3">
+        <div className="text-sm font-semibold text-red-800">{loadError}</div>
+        <button
+          type="button"
+          onClick={() => void loadDashboard()}
+          className="px-3.5 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
 
   if (loading || !data) {
     return <div className="p-8 text-sm text-slate-500">Loading your equipment dashboard...</div>;
@@ -319,9 +346,11 @@ function StaffAvailableEquipment({ onRequestEquipment }: { onRequestEquipment: (
   const [categoryId, setCategoryId] = useState('');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
     setLoading(true);
+    setLoadError('');
     const params = new URLSearchParams();
     if (categoryId) params.set('categoryId', categoryId);
     if (search.trim()) params.set('search', search.trim());
@@ -329,6 +358,9 @@ function StaffAvailableEquipment({ onRequestEquipment }: { onRequestEquipment: (
       .then((res) => {
         setCategories(res.categories);
         setEquipment(res.equipment);
+      })
+      .catch((err) => {
+        setLoadError(err instanceof Error ? err.message : 'Unable to load IT equipment catalog.');
       })
       .finally(() => setLoading(false));
   }, [categoryId, search]);
@@ -367,7 +399,9 @@ function StaffAvailableEquipment({ onRequestEquipment }: { onRequestEquipment: (
         </select>
       </div>
 
-      {loading ? (
+      {loadError ? (
+        <div className="bg-white border border-red-200 rounded-lg p-6 text-sm text-red-800">{loadError}</div>
+      ) : loading ? (
         <div className="bg-white border border-slate-200 rounded-lg p-8 text-center text-sm text-slate-500">
           Loading IT equipment catalog...
         </div>
@@ -844,10 +878,12 @@ function StaffRequestForm({
 function StaffRequisitions() {
   const [requisitions, setRequisitions] = useState<Array<Record<string, unknown>>>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
     apiFetch<{ requisitions: Array<Record<string, unknown>> }>('/api/staff/requisitions')
       .then((res) => setRequisitions(res.requisitions))
+      .catch((err) => setLoadError(err instanceof Error ? err.message : 'Unable to load requisitions.'))
       .finally(() => setLoading(false));
   }, []);
 
@@ -857,6 +893,8 @@ function StaffRequisitions() {
         <h2 className="text-xl font-bold text-slate-900">My Requisitions</h2>
         <p className="text-sm text-slate-600 mt-0.5">Track approval status and IT review notes for your submitted requests.</p>
       </div>
+
+      {loadError && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{loadError}</div>}
 
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         {loading ? (
@@ -966,10 +1004,12 @@ function StaffRequisitions() {
 function StaffReservations() {
   const [reservations, setReservations] = useState<Array<Record<string, unknown>>>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
     apiFetch<{ reservations: Array<Record<string, unknown>> }>('/api/staff/reservations')
       .then((res) => setReservations(res.reservations))
+      .catch((err) => setLoadError(err instanceof Error ? err.message : 'Unable to load reservations.'))
       .finally(() => setLoading(false));
   }, []);
 
@@ -981,6 +1021,8 @@ function StaffReservations() {
           Units allocated to your approved requisitions. Collect from the IT Department before the collection deadline.
         </p>
       </div>
+
+      {loadError && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{loadError}</div>}
 
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         {loading ? (
@@ -1053,10 +1095,12 @@ function StaffReservations() {
 function StaffBorrowedItems() {
   const [borrowed, setBorrowed] = useState<Array<Record<string, unknown>>>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
     apiFetch<{ borrowed: Array<Record<string, unknown>> }>('/api/staff/borrowed')
       .then((res) => setBorrowed(res.borrowed))
+      .catch((err) => setLoadError(err instanceof Error ? err.message : 'Unable to load borrowed items.'))
       .finally(() => setLoading(false));
   }, []);
 
@@ -1068,6 +1112,8 @@ function StaffBorrowedItems() {
           Return equipment directly to an authorized IT Officer so your custody record can be formally closed.
         </p>
       </div>
+
+      {loadError && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{loadError}</div>}
 
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         {loading ? (
@@ -1160,10 +1206,12 @@ function StaffBorrowedItems() {
 function StaffBorrowingHistory() {
   const [history, setHistory] = useState<Array<Record<string, unknown>>>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
     apiFetch<{ history: Array<Record<string, unknown>> }>('/api/staff/history')
       .then((res) => setHistory(res.history))
+      .catch((err) => setLoadError(err instanceof Error ? err.message : 'Unable to load borrowing history.'))
       .finally(() => setLoading(false));
   }, []);
 
@@ -1173,6 +1221,8 @@ function StaffBorrowingHistory() {
         <h2 className="text-xl font-bold text-slate-900">My Borrowing History</h2>
         <p className="text-sm text-slate-600 mt-0.5">Complete personal issuance and IT return verification log.</p>
       </div>
+
+      {loadError && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{loadError}</div>}
 
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         {loading ? (

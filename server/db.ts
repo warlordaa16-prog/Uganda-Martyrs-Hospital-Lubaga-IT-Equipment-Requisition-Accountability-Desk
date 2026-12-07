@@ -4,14 +4,27 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
+function seedFromRootIfMissing(targetPath: string, rootSqlitePath: string): void {
+  if (fs.existsSync(rootSqlitePath) && !fs.existsSync(targetPath)) {
+    try {
+      fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+      fs.copyFileSync(rootSqlitePath, targetPath);
+    } catch {
+      // Ignore copy failure and initialize fresh database
+    }
+  }
+}
+
 function resolveDbPath(): string {
+  const rootSqlitePath = path.resolve(process.cwd(), 'database.sqlite');
+
   if (process.env.DB_PATH) {
     const customPath = path.resolve(process.cwd(), process.env.DB_PATH);
     fs.mkdirSync(path.dirname(customPath), { recursive: true });
+    seedFromRootIfMissing(customPath, rootSqlitePath);
     return customPath;
   }
 
-  const rootSqlitePath = path.resolve(process.cwd(), 'database.sqlite');
   if (fs.existsSync(rootSqlitePath)) {
     try {
       fs.accessSync(rootSqlitePath, fs.constants.W_OK);
@@ -22,16 +35,21 @@ function resolveDbPath(): string {
   }
 
   if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
-    return path.join(os.tmpdir(), 'lubaga_it_equipment.db');
+    const tmpPath = path.join(os.tmpdir(), 'lubaga_it_equipment.db');
+    seedFromRootIfMissing(tmpPath, rootSqlitePath);
+    return tmpPath;
   }
 
   const defaultDbPath = path.resolve(process.cwd(), 'data', 'lubaga_it_equipment.db');
   try {
     fs.mkdirSync(path.dirname(defaultDbPath), { recursive: true });
     fs.accessSync(path.dirname(defaultDbPath), fs.constants.W_OK);
+    seedFromRootIfMissing(defaultDbPath, rootSqlitePath);
     return defaultDbPath;
   } catch {
-    return path.join(os.tmpdir(), 'lubaga_it_equipment.db');
+    const tmpPath = path.join(os.tmpdir(), 'lubaga_it_equipment.db');
+    seedFromRootIfMissing(tmpPath, rootSqlitePath);
+    return tmpPath;
   }
 }
 
@@ -49,9 +67,9 @@ try {
 }
 db.pragma('busy_timeout = 5000');
 
-export function checkpointDatabase(): void {
+export function checkpointDatabase(truncate = false): void {
   try {
-    db.pragma('wal_checkpoint(PASSIVE)');
+    db.pragma(truncate ? 'wal_checkpoint(TRUNCATE)' : 'wal_checkpoint(PASSIVE)');
   } catch {
     // Ignore when WAL mode is not active
   }

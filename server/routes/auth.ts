@@ -12,7 +12,7 @@ import type {
 import crypto from 'crypto';
 import express from 'express';
 import { authenticateViaActiveDirectory, getActiveDirectoryConfig } from '../ad.ts';
-import { db, getSetting } from '../db.ts';
+import { checkpointDatabase, db, getSetting } from '../db.ts';
 import {
   dispatchDirectEmail,
   dispatchSms,
@@ -24,12 +24,16 @@ import {
   type AuthenticatedRequest,
   checkIpRateLimit,
   clearIpRateLimit,
+  clearSessionCookie,
   createSession,
+  extractSessionToken,
   getClientIp,
   hashPassword,
+  hashSessionToken,
   issueStepUpToken,
   logAudit,
   requireAuth,
+  setSessionCookie,
   validatePasswordStrength,
   verifyPassword,
 } from '../security.ts';
@@ -122,11 +126,12 @@ async function dispatchActivationNotice(params: {
 function getUserPayload(userId: number) {
   const user = db.prepare(`
     SELECT u.id, u.staff_number, u.first_name, u.last_name, u.full_name, u.department_id,
-           d.name AS department_name, d.code AS department_code,
+           COALESCE(d.name, 'Unassigned') AS department_name,
+           COALESCE(d.code, 'N/A') AS department_code,
            u.job_title, u.email, u.telephone, u.username, u.role,
            u.is_active, u.is_verified, u.auth_provider, u.must_change_password, u.last_login_at
     FROM users u
-    JOIN departments d ON d.id = u.department_id
+    LEFT JOIN departments d ON d.id = u.department_id
     WHERE u.id = ?
   `).get(userId) as Record<string, unknown> | undefined;
 
@@ -241,8 +246,8 @@ router.post('/setup-admin', (req, res) => {
       const info = db.prepare(`
         INSERT INTO users (
           staff_number, full_name, department_id, job_title, email, telephone,
-          username, password_hash, role, is_active, must_change_password, last_login_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ADMIN', 1, 0, datetime('now'))
+          username, password_hash, role, is_active, is_verified, must_change_password, last_login_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ADMIN', 1, 1, 0, datetime('now'))
       `).run(
         trimmedStaffNo,
         trimmedName,
@@ -267,6 +272,7 @@ router.post('/setup-admin', (req, res) => {
     }).immediate();
 
     const session = createSession(createdUserId, ip, req.headers['user-agent'] || '');
+    setSessionCookie(req, res, session.token);
     res.status(201).json({
       token: session.token,
       expiresAt: session.expiresAt,
@@ -448,6 +454,7 @@ router.post('/register', async (req, res) => {
   );
 
   const newUserId = Number(info.lastInsertRowid);
+  checkpointDatabase(true);
   logAudit({
     userId: newUserId,
     action: 'STAFF_SELF_REGISTERED',
@@ -544,6 +551,7 @@ router.post('/verify-activation', (req, res) => {
 
   if (user.is_verified === 1) {
     const session = createSession(user.id, ip, req.headers['user-agent'] || '');
+    setSessionCookie(req, res, session.token);
     res.json({
       ok: true,
       alreadyVerified: true,
@@ -580,6 +588,7 @@ router.post('/verify-activation', (req, res) => {
 
   clearIpRateLimit(ip);
   const session = createSession(user.id, ip, req.headers['user-agent'] || '');
+  setSessionCookie(req, res, session.token);
   logAudit({
     userId: user.id,
     action: 'ACCOUNT_ACTIVATED',
@@ -635,6 +644,7 @@ router.post('/resend-activation', async (req, res) => {
     SET activation_otp_hash = ?, activation_otp_expires_at = ?, activation_token_hash = ?, updated_at = datetime('now')
     WHERE id = ?
   `).run(activation.otpHash, activation.expiresAt, activation.tokenHash, user.id);
+  checkpointDatabase(true);
 
   const { origin } = resolveRpAndOrigin(req);
   const dispatch = await dispatchActivationNotice({
@@ -783,6 +793,7 @@ router.post('/login', (req, res) => {
   `).run(user.id);
 
   const session = createSession(user.id, ip, req.headers['user-agent'] || '');
+  setSessionCookie(req, res, session.token);
   logAudit({
     userId: user.id,
     action: 'LOGIN_SUCCESS',
@@ -897,6 +908,7 @@ router.post('/ad-login', async (req, res) => {
 
     clearIpRateLimit(ip);
     const session = createSession(existing.id, ip, req.headers['user-agent'] || '');
+    setSessionCookie(req, res, session.token);
     logAudit({
       userId: existing.id,
       action: 'AD_LOGIN_SUCCESS',
@@ -916,20 +928,27 @@ router.post('/ad-login', async (req, res) => {
   }
 });
 
-router.post('/logout', requireAuth, (req: AuthenticatedRequest, res) => {
-  if (req.sessionTokenHash) {
-    db.prepare("UPDATE sessions SET revoked_at = datetime('now') WHERE token_hash = ?").run(req.sessionTokenHash);
+router.post('/logout', (req, res) => {
+  const { token } = extractSessionToken(req);
+  if (token) {
+    const tokenHash = hashSessionToken(token);
+    const sessionRow = db
+      .prepare('SELECT s.user_id, u.username FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? LIMIT 1')
+      .get(tokenHash) as { user_id: number; username: string } | undefined;
+    db.prepare("UPDATE sessions SET revoked_at = datetime('now') WHERE token_hash = ? AND revoked_at IS NULL").run(tokenHash);
+    if (sessionRow) {
+      logAudit({
+        userId: sessionRow.user_id,
+        action: 'LOGOUT',
+        entityType: 'user',
+        entityId: sessionRow.user_id,
+        description: `User "${sessionRow.username}" signed out.`,
+        ipAddress: getClientIp(req),
+      });
+    }
+    checkpointDatabase(true);
   }
-  if (req.user) {
-    logAudit({
-      userId: req.user.id,
-      action: 'LOGOUT',
-      entityType: 'user',
-      entityId: req.user.id,
-      description: `User "${req.user.username}" signed out.`,
-      ipAddress: getClientIp(req),
-    });
-  }
+  clearSessionCookie(req, res);
   res.json({ ok: true });
 });
 
@@ -972,6 +991,7 @@ router.post('/change-password', requireAuth, (req: AuthenticatedRequest, res) =>
     SET password_hash = ?, must_change_password = 0, updated_at = datetime('now')
     WHERE id = ?
   `).run(newHash, req.user.id);
+  checkpointDatabase(true);
 
   logAudit({
     userId: req.user.id,
@@ -1373,6 +1393,7 @@ router.post('/webauthn/login-verify', async (req, res) => {
 
     clearIpRateLimit(ip);
     const session = createSession(credRow.user_id, ip, req.headers['user-agent'] || '');
+    setSessionCookie(req, res, session.token);
 
     logAudit({
       userId: credRow.user_id,

@@ -80,12 +80,20 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
   const [dashSuccess, setDashSuccess] = useState('');
 
   async function loadDashboard() {
-    const res = await apiFetch<typeof data>('/api/admin/dashboard');
-    setData(res);
+    setLoading(true);
+    setDashError('');
+    try {
+      const res = await apiFetch<typeof data>('/api/admin/dashboard');
+      setData(res);
+    } catch (err) {
+      setDashError(err instanceof Error ? err.message : 'Unable to load IT Administrator dashboard.');
+    } finally {
+      setLoading(false);
+    }
   }
 
   useEffect(() => {
-    loadDashboard().finally(() => setLoading(false));
+    void loadDashboard();
   }, []);
 
   async function handleQuickApprove() {
@@ -274,6 +282,21 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
       },
     };
   }, [data]);
+
+  if (dashError && !data) {
+    return (
+      <div className="bg-white border border-red-200 rounded-lg p-6 space-y-3">
+        <div className="text-sm font-semibold text-red-800">{dashError}</div>
+        <button
+          type="button"
+          onClick={() => void loadDashboard()}
+          className="px-3.5 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
 
   if (loading || !data) {
     return <div className="p-8 text-sm text-slate-500">Loading IT Administrator dashboard...</div>;
@@ -696,6 +719,8 @@ export function AdminStaffView() {
       if (!form.department_id && dRes.departments.length > 0) {
         setForm((prev) => ({ ...prev, department_id: String(dRes.departments[0].id) }));
       }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load staff directory.');
     } finally {
       setLoading(false);
     }
@@ -1225,8 +1250,12 @@ export function AdminDepartmentsView() {
   const [success, setSuccess] = useState('');
 
   async function loadDepts() {
-    const res = await apiFetch<{ departments: Department[] }>('/api/admin/departments');
-    setDepartments(res.departments);
+    try {
+      const res = await apiFetch<{ departments: Department[] }>('/api/admin/departments');
+      setDepartments(res.departments);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load departments.');
+    }
   }
 
   useEffect(() => {
@@ -1418,8 +1447,12 @@ export function AdminCategoriesView() {
   const [error, setError] = useState('');
 
   async function loadCats() {
-    const res = await apiFetch<{ categories: EquipmentCategory[] }>('/api/admin/categories');
-    setCategories(res.categories);
+    try {
+      const res = await apiFetch<{ categories: EquipmentCategory[] }>('/api/admin/categories');
+      setCategories(res.categories);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load categories.');
+    }
   }
 
   useEffect(() => {
@@ -1631,18 +1664,22 @@ export function AdminInventoryView() {
   const [editingUnit, setEditingUnit] = useState<EquipmentUnit | null>(null);
 
   async function loadAll() {
-    const [eqRes, catRes] = await Promise.all([
-      apiFetch<{ models: EquipmentModel[]; units: EquipmentUnit[] }>('/api/admin/equipment'),
-      apiFetch<{ categories: EquipmentCategory[] }>('/api/admin/categories'),
-    ]);
-    setModels(eqRes.models);
-    setUnits(eqRes.units);
-    setCategories(catRes.categories);
-    if (!modelForm.category_id && catRes.categories[0]) {
-      setModelForm((prev) => ({ ...prev, category_id: String(catRes.categories[0].id) }));
-    }
-    if (!unitForm.equipment_id && eqRes.models[0]) {
-      setUnitForm((prev) => ({ ...prev, equipment_id: String(eqRes.models[0].id) }));
+    try {
+      const [eqRes, catRes] = await Promise.all([
+        apiFetch<{ models: EquipmentModel[]; units: EquipmentUnit[] }>('/api/admin/equipment'),
+        apiFetch<{ categories: EquipmentCategory[] }>('/api/admin/categories'),
+      ]);
+      setModels(eqRes.models);
+      setUnits(eqRes.units);
+      setCategories(catRes.categories);
+      if (!modelForm.category_id && catRes.categories[0]) {
+        setModelForm((prev) => ({ ...prev, category_id: String(catRes.categories[0].id) }));
+      }
+      if (!unitForm.equipment_id && eqRes.models[0]) {
+        setUnitForm((prev) => ({ ...prev, equipment_id: String(eqRes.models[0].id) }));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load equipment inventory.');
     }
   }
 

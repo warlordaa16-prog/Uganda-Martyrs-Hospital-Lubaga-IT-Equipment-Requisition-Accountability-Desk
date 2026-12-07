@@ -1,6 +1,6 @@
 import express from 'express';
 import { getActiveDirectoryConfig, testActiveDirectoryConnection } from '../ad.ts';
-import { db, getMysqlSchemaSql, getSetting } from '../db.ts';
+import { checkpointDatabase, db, getMysqlSchemaSql, getSetting } from '../db.ts';
 import { sweepExpirationsAndOverdue } from '../lifecycle.ts';
 import {
   createNotification,
@@ -371,11 +371,12 @@ router.post('/staff', (req: AuthenticatedRequest, res) => {
   const info = db.prepare(`
     INSERT INTO users (
       staff_number, full_name, department_id, job_title, email, telephone,
-      username, password_hash, role, is_active, must_change_password
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1)
+      username, password_hash, role, is_active, is_verified, must_change_password
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 1)
   `).run(cleanStaffNo, cleanName, deptId, cleanTitle, cleanEmail, cleanPhone, cleanUsername, passwordHash, cleanRole);
 
   const newUserId = Number(info.lastInsertRowid);
+  checkpointDatabase(true);
   logAudit({
     userId: req.user!.id,
     action: 'ACCOUNT_CREATED',
@@ -443,6 +444,7 @@ router.put('/staff/:id', (req: AuthenticatedRequest, res) => {
   if (nextActive === 0) {
     db.prepare("UPDATE sessions SET revoked_at = datetime('now') WHERE user_id = ? AND revoked_at IS NULL").run(id);
   }
+  checkpointDatabase(true);
 
   const action = existing.is_active === 1 && nextActive === 0 ? 'ACCOUNT_DEACTIVATED' : 'ACCOUNT_MODIFIED';
   logAudit({
@@ -490,6 +492,7 @@ router.post('/staff/:id/reset-password', (req: AuthenticatedRequest, res) => {
   `).run(passwordHash, id);
 
   db.prepare("UPDATE sessions SET revoked_at = datetime('now') WHERE user_id = ? AND revoked_at IS NULL").run(id);
+  checkpointDatabase(true);
 
   logAudit({
     userId: req.user!.id,

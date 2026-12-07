@@ -72,6 +72,8 @@ export function AdminRequisitionsView({ onNavigateToReservations }: { onNavigate
       ]);
       setRequisitions(reqRes.requisitions);
       setStaffUsers(staffRes.users.filter((u) => Number(u.is_active) === 1));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load booking requests.');
     } finally {
       setLoading(false);
     }
@@ -852,6 +854,8 @@ export function AdminReservationsView({ onGoToIssue }: { onGoToIssue: (reservati
     try {
       const res = await apiFetch<{ reservations: Array<Record<string, unknown>> }>('/api/admin/reservations');
       setReservations(res.reservations);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load reservations.');
     } finally {
       setLoading(false);
     }
@@ -1288,6 +1292,8 @@ export function AdminReturnsView() {
       if (search.trim()) qs.set('search', search.trim());
       const res = await apiFetch<{ issuances: Array<Record<string, unknown>> }>(`/api/admin/issuances?${qs.toString()}`);
       setOutstanding(res.issuances);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load outstanding equipment.');
     } finally {
       setLoading(false);
     }
@@ -1610,15 +1616,20 @@ export function AdminReturnsView() {
 export function AdminBorrowedAndOverdueView({ onlyOverdue }: { onlyOverdue: boolean }) {
   const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
     setLoading(true);
+    setLoadError('');
     apiFetch<{ issuances: Array<Record<string, unknown>> }>('/api/admin/issuances?status=OUTSTANDING')
       .then((res) => {
         const list = onlyOverdue
           ? res.issuances.filter((r) => Number(r.days_overdue || 0) > 0)
           : res.issuances;
         setRows(list);
+      })
+      .catch((err) => {
+        setLoadError(err instanceof Error ? err.message : 'Unable to load equipment custody records.');
       })
       .finally(() => setLoading(false));
   }, [onlyOverdue]);
@@ -1635,6 +1646,8 @@ export function AdminBorrowedAndOverdueView({ onlyOverdue }: { onlyOverdue: bool
             : 'All IT equipment currently in the custody of hospital staff.'}
         </p>
       </div>
+
+      {loadError && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{loadError}</div>}
 
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         {loading ? (
@@ -1761,6 +1774,7 @@ export function AdminReportsView() {
   const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
   const [chartSummary, setChartSummary] = useState<{ title: string; label: string; labels: string[]; values: number[] } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
     Promise.all([
@@ -1768,12 +1782,16 @@ export function AdminReportsView() {
       apiFetch<{ users: Array<{ id: number; full_name: string; staff_number: string }> }>('/api/admin/staff'),
       apiFetch<{ categories: EquipmentCategory[] }>('/api/admin/categories'),
       apiFetch<{ models: EquipmentModel[] }>('/api/admin/equipment'),
-    ]).then(([d, s, c, e]) => {
-      setDepartments(d.departments);
-      setStaffList(s.users);
-      setCategories(c.categories);
-      setModels(e.models);
-    });
+    ])
+      .then(([d, s, c, e]) => {
+        setDepartments(d.departments);
+        setStaffList(s.users);
+        setCategories(c.categories);
+        setModels(e.models);
+      })
+      .catch((err) => {
+        setLoadError(err instanceof Error ? err.message : 'Unable to load report filters.');
+      });
   }, []);
 
   function buildParams() {
@@ -1791,6 +1809,7 @@ export function AdminReportsView() {
 
   async function runReport() {
     setLoading(true);
+    setLoadError('');
     try {
       const res = await apiFetch<{
         columns: string[];
@@ -1800,6 +1819,8 @@ export function AdminReportsView() {
       setColumns(res.columns);
       setRows(res.rows);
       setChartSummary(res.chartSummary || null);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Unable to generate report.');
     } finally {
       setLoading(false);
     }
@@ -1868,6 +1889,8 @@ export function AdminReportsView() {
           </button>
         </div>
       </div>
+
+      {loadError && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{loadError}</div>}
 
       {/* Filters */}
       <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -2074,12 +2097,15 @@ export function AdminAuditLogsView() {
   const [logs, setLogs] = useState<Array<Record<string, unknown>>>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
     setLoading(true);
+    setLoadError('');
     const qs = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
     apiFetch<{ logs: Array<Record<string, unknown>> }>(`/api/admin/audit-logs${qs}`)
       .then((res) => setLogs(res.logs))
+      .catch((err) => setLoadError(err instanceof Error ? err.message : 'Unable to load audit logs.'))
       .finally(() => setLoading(false));
   }, [search]);
 
@@ -2091,6 +2117,8 @@ export function AdminAuditLogsView() {
           Chronological security and accountability trail of all account, inventory, requisition, issuance, and return events.
         </p>
       </div>
+
+      {loadError && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{loadError}</div>}
 
       <div className="bg-white border border-slate-200 rounded-lg p-4">
         <div className="relative w-full sm:max-w-md">
@@ -2190,20 +2218,24 @@ export function AdminSettingsView() {
   const [err, setErr] = useState('');
 
   async function loadSettings() {
-    const res = await apiFetch<{
-      settings: Record<string, string>;
-      smtpConfigured: boolean;
-      smsConfigured?: boolean;
-      adEnabled?: boolean;
-      failedEmails: Array<Record<string, unknown>>;
-      outboundDispatches?: Array<Record<string, unknown>>;
-    }>('/api/admin/settings');
-    setSettings(res.settings);
-    setSmtpConfigured(res.smtpConfigured);
-    setSmsConfigured(Boolean(res.smsConfigured));
-    setAdEnabled(Boolean(res.adEnabled));
-    setFailedEmails(res.failedEmails);
-    setOutboundDispatches(res.outboundDispatches || []);
+    try {
+      const res = await apiFetch<{
+        settings: Record<string, string>;
+        smtpConfigured: boolean;
+        smsConfigured?: boolean;
+        adEnabled?: boolean;
+        failedEmails: Array<Record<string, unknown>>;
+        outboundDispatches?: Array<Record<string, unknown>>;
+      }>('/api/admin/settings');
+      setSettings(res.settings);
+      setSmtpConfigured(res.smtpConfigured);
+      setSmsConfigured(Boolean(res.smsConfigured));
+      setAdEnabled(Boolean(res.adEnabled));
+      setFailedEmails(res.failedEmails);
+      setOutboundDispatches(res.outboundDispatches || []);
+    } catch (err) {
+      setErr(err instanceof Error ? err.message : 'Unable to load system settings.');
+    }
   }
 
   useEffect(() => {

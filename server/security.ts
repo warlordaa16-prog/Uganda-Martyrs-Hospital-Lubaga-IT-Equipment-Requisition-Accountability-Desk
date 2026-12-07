@@ -1,6 +1,10 @@
 import crypto from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
-import { db } from './db.ts';
+import { checkpointDatabase, db } from './db.ts';
+
+export const SESSION_COOKIE_NAME = 'lubaga_it_session';
+export const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const SESSION_RENEW_THRESHOLD_MS = SESSION_TTL_MS / 2;
 
 export interface AuthUser {
   id: number;
@@ -51,16 +55,120 @@ export function hashSessionToken(rawToken: string): string {
   return crypto.createHash('sha256').update(rawToken).digest('hex');
 }
 
+function isHttpsRequest(req: Request): boolean {
+  if (req.secure) return true;
+  const fwdProto = req.headers['x-forwarded-proto'];
+  if (typeof fwdProto === 'string' && fwdProto.split(',')[0].trim().toLowerCase() === 'https') {
+    return true;
+  }
+  const origin = req.headers.origin;
+  if (typeof origin === 'string' && origin.startsWith('https://')) {
+    return true;
+  }
+  return false;
+}
+
+export function getSessionCookie(req: Request): string | null {
+  const cookieHeader = req.headers.cookie;
+  if (!cookieHeader) return null;
+  const parts = cookieHeader.split(';');
+  for (const part of parts) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const name = part.slice(0, idx).trim();
+    if (name === SESSION_COOKIE_NAME) {
+      const val = part.slice(idx + 1).trim();
+      try {
+        return val ? decodeURIComponent(val) : null;
+      } catch {
+        return val || null;
+      }
+    }
+  }
+  return null;
+}
+
+export function setSessionCookie(req: Request, res: Response, token: string): void {
+  const isHttps = isHttpsRequest(req);
+  const maxAgeSec = Math.floor(SESSION_TTL_MS / 1000);
+  const attrs = [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'Path=/',
+    `Max-Age=${maxAgeSec}`,
+    'HttpOnly',
+  ];
+  if (isHttps) {
+    attrs.push('SameSite=None', 'Secure', 'Partitioned');
+  } else {
+    attrs.push('SameSite=Lax');
+  }
+  res.append('Set-Cookie', attrs.join('; '));
+}
+
+export function clearSessionCookie(req: Request, res: Response): void {
+  const isHttps = isHttpsRequest(req);
+  const attrs = [
+    `${SESSION_COOKIE_NAME}=`,
+    'Path=/',
+    'Max-Age=0',
+    'Expires=Thu, 01 Jan 1970 00:00:00 GMT',
+    'HttpOnly',
+  ];
+  if (isHttps) {
+    attrs.push('SameSite=None', 'Secure', 'Partitioned');
+  } else {
+    attrs.push('SameSite=Lax');
+  }
+  res.append('Set-Cookie', attrs.join('; '));
+}
+
+export function extractSessionToken(req: Request): { token: string | null; fromCookie: boolean } {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const bearer = authHeader.slice(7).trim();
+    if (bearer) {
+      return { token: bearer, fromCookie: false };
+    }
+  }
+  const cookieToken = getSessionCookie(req);
+  if (cookieToken) {
+    return { token: cookieToken, fromCookie: true };
+  }
+  return { token: null, fromCookie: false };
+}
+
+function isTrustedCookieMutation(req: Request): boolean {
+  const method = req.method.toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
+    return true;
+  }
+  if (req.headers['x-requested-with'] === 'LubagaITDesk') {
+    return true;
+  }
+  const fwdHost = typeof req.headers['x-forwarded-host'] === 'string' ? req.headers['x-forwarded-host'].split(',')[0].trim() : '';
+  const expectedHost = (fwdHost || req.headers.host || '').toLowerCase();
+  if (!expectedHost) return false;
+  const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin : typeof req.headers.referer === 'string' ? req.headers.referer : '';
+  if (!originHeader) return false;
+  try {
+    const parsed = new URL(originHeader);
+    return parsed.host.toLowerCase() === expectedHost;
+  } catch {
+    return false;
+  }
+}
+
 export function createSession(userId: number, ipAddress: string, userAgent: string): { token: string; expiresAt: string } {
   const rawToken = crypto.randomBytes(32).toString('base64url');
   const tokenHash = hashSessionToken(rawToken);
-  const expiresDate = new Date(Date.now() + 12 * 60 * 60 * 1000);
+  const expiresDate = new Date(Date.now() + SESSION_TTL_MS);
   const expiresAt = expiresDate.toISOString();
 
   db.prepare(`
     INSERT INTO sessions (token_hash, user_id, ip_address, user_agent, expires_at)
     VALUES (?, ?, ?, ?, ?)
   `).run(tokenHash, userId, ipAddress, userAgent.slice(0, 250), expiresAt);
+  checkpointDatabase(true);
 
   return { token: rawToken, expiresAt };
 }
@@ -115,47 +223,72 @@ export function clearIpRateLimit(ip: string): void {
 }
 
 export function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  const { token: rawToken, fromCookie } = extractSessionToken(req);
+  if (!rawToken) {
     res.status(401).json({ error: 'Authentication required. Please sign in.' });
     return;
   }
-  const rawToken = authHeader.slice(7).trim();
-  if (!rawToken) {
-    res.status(401).json({ error: 'Invalid authentication token.' });
+  if (fromCookie && !isTrustedCookieMutation(req)) {
+    res.status(403).json({ error: 'Cross-site request validation failed.' });
     return;
   }
+
   const tokenHash = hashSessionToken(rawToken);
   const row = db.prepare(`
     SELECT s.token_hash, s.expires_at, s.revoked_at,
            u.id, u.staff_number, u.first_name, u.last_name, u.full_name, u.department_id,
-           d.name AS department_name, d.code AS department_code,
+           COALESCE(d.name, 'Unassigned') AS department_name,
+           COALESCE(d.code, 'N/A') AS department_code,
            u.job_title, u.email, u.telephone, u.username, u.role, u.is_active,
            u.is_verified, u.auth_provider, u.must_change_password
     FROM sessions s
     JOIN users u ON u.id = s.user_id
-    JOIN departments d ON d.id = u.department_id
+    LEFT JOIN departments d ON d.id = u.department_id
     WHERE s.token_hash = ?
   `).get(tokenHash) as (AuthUser & { token_hash: string; expires_at: string; revoked_at: string | null }) | undefined;
 
   if (!row || row.revoked_at !== null) {
+    if (fromCookie || getSessionCookie(req)) {
+      clearSessionCookie(req, res);
+    }
     res.status(401).json({ error: 'Session expired or signed out. Please sign in again.' });
     return;
   }
-  if (new Date(row.expires_at).getTime() <= Date.now()) {
-    res.status(401).json({ error: 'Session has expired. Please sign in again.' });
+  const expiresMs = new Date(row.expires_at).getTime();
+  const nowMs = Date.now();
+  if (!Number.isFinite(expiresMs) || expiresMs <= nowMs) {
+    db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
+    if (fromCookie || getSessionCookie(req)) {
+      clearSessionCookie(req, res);
+    }
+    res.status(401).json({ error: 'Session has expired. Please sign in again.', expired: true });
     return;
   }
   if (row.is_active !== 1) {
+    if (fromCookie || getSessionCookie(req)) {
+      clearSessionCookie(req, res);
+    }
     res.status(403).json({ error: 'Account has been deactivated. Contact the IT Administrator.' });
     return;
   }
   if (row.is_verified !== 1 && row.role !== 'ADMIN') {
+    if (fromCookie || getSessionCookie(req)) {
+      clearSessionCookie(req, res);
+    }
     res.status(403).json({
       error: 'Account activation via email or OTP is required before accessing the dashboard.',
       requiresActivation: true,
     });
     return;
+  }
+
+  // Sliding session renewal when less than half the session TTL remains
+  if (expiresMs - nowMs < SESSION_RENEW_THRESHOLD_MS) {
+    const nextExpiresAt = new Date(nowMs + SESSION_TTL_MS).toISOString();
+    db.prepare('UPDATE sessions SET expires_at = ? WHERE token_hash = ?').run(nextExpiresAt, tokenHash);
+    if (fromCookie) {
+      setSessionCookie(req, res, rawToken);
+    }
   }
 
   req.user = {

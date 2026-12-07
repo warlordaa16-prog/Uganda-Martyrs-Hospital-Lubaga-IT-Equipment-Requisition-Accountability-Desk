@@ -28,14 +28,18 @@ type StaffMode = 'signin' | 'register' | 'activate';
 
 export function AuthView({
   onAuthenticated,
+  sessionNotice = '',
+  initialPortal = 'STAFF',
 }: {
   onAuthenticated: (user: UserProfile) => void;
+  sessionNotice?: string;
+  initialPortal?: PortalType;
 }) {
   const [setupStatus, setSetupStatus] = useState<SetupStatus | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [loadError, setLoadError] = useState('');
 
-  const [portal, setPortal] = useState<PortalType>('STAFF');
+  const [portal, setPortal] = useState<PortalType>(initialPortal);
   const [staffMode, setStaffMode] = useState<StaffMode>('signin');
 
   // Sign-in state
@@ -116,8 +120,11 @@ export function AuthView({
         body: JSON.stringify({ token, email: emailParam || undefined }),
       })
         .then((res) => {
+          if (!res.user) {
+            throw new Error('Account profile could not be loaded after verification.');
+          }
           window.history.replaceState({}, document.title, window.location.pathname);
-          setAccessToken(res.token);
+          setAccessToken(res.token || null);
           onAuthenticated(res.user);
         })
         .catch((err) => {
@@ -225,7 +232,10 @@ export function AuthView({
         method: 'POST',
         body: JSON.stringify({ email: activationEmail.trim(), otp: activationOtp.trim() }),
       });
-      setAccessToken(res.token);
+      if (!res.user) {
+        throw new Error('Unable to load account profile after activation.');
+      }
+      setAccessToken(res.token || null);
       onAuthenticated(res.user);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid or expired activation OTP.');
@@ -270,7 +280,10 @@ export function AuthView({
         method: 'POST',
         body: JSON.stringify(adminForm),
       });
-      setAccessToken(res.token);
+      if (!res.user) {
+        throw new Error('Unable to load administrator profile.');
+      }
+      setAccessToken(res.token || null);
       onAuthenticated(res.user);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to activate IT Administrator account.');
@@ -289,7 +302,10 @@ export function AuthView({
         method: 'POST',
         body: JSON.stringify({ username, password, portal: targetPortal }),
       });
-      setAccessToken(res.token);
+      if (!res.user) {
+        throw new Error('Unable to load account profile.');
+      }
+      setAccessToken(res.token || null);
       onAuthenticated(res.user);
     } catch (err) {
       if (err instanceof ApiError && err.status === 403 && err.data?.requiresActivation) {
@@ -311,6 +327,12 @@ export function AuthView({
     const isAdminPortal = targetPortal === 'ADMIN';
     return (
       <div>
+        {sessionNotice && !error && !successNotice && (
+          <div className="mb-4 rounded-lg bg-amber-50 border border-amber-200 p-3.5 text-sm text-amber-900">
+            {sessionNotice}
+          </div>
+        )}
+
         {successNotice && (
           <div className="mb-4 rounded-lg bg-emerald-50 border border-emerald-200 p-3.5 text-sm text-emerald-900 flex items-start gap-2.5">
             <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />

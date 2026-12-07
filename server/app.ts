@@ -36,7 +36,9 @@ export function createApiApp(): express.Express {
   });
 
   // Throttled expiration & overdue sweep on API traffic (also works in serverless deployments)
-  app.use('/api', (_req, _res, next) => {
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
     try {
       ensureInitialized();
       sweepExpirationsAndOverdue(false);
