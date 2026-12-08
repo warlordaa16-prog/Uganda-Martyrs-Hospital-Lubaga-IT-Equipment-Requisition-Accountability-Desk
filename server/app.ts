@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
-import { initDatabase } from './db.ts';
+import { checkpointDatabase, initDatabase } from './db.ts';
 import { sweepExpirationsAndOverdue } from './lifecycle.ts';
 import adminRouter from './routes/admin.ts';
 import authRouter from './routes/auth.ts';
@@ -36,7 +36,7 @@ export function createApiApp(): express.Express {
   });
 
   // Throttled expiration & overdue sweep on API traffic (also works in serverless deployments)
-  app.use('/api', (_req, res, next) => {
+  app.use('/api', (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     res.setHeader('Pragma', 'no-cache');
     try {
@@ -44,6 +44,14 @@ export function createApiApp(): express.Express {
       sweepExpirationsAndOverdue(false);
     } catch {
       // Keep request handling resilient
+    }
+    const method = req.method.toUpperCase();
+    if (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE') {
+      res.on('finish', () => {
+        if (res.statusCode < 500) {
+          checkpointDatabase(false);
+        }
+      });
     }
     next();
   });

@@ -26,6 +26,7 @@ import {
   clearIpRateLimit,
   clearSessionCookie,
   createSession,
+  extractAllSessionTokens,
   extractSessionToken,
   getClientIp,
   hashPassword,
@@ -929,14 +930,16 @@ router.post('/ad-login', async (req, res) => {
 });
 
 router.post('/logout', (req, res) => {
-  const { token } = extractSessionToken(req);
-  if (token) {
+  const tokens = extractAllSessionTokens(req);
+  let loggedAudit = false;
+  for (const token of tokens) {
     const tokenHash = hashSessionToken(token);
     const sessionRow = db
       .prepare('SELECT s.user_id, u.username FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? LIMIT 1')
       .get(tokenHash) as { user_id: number; username: string } | undefined;
     db.prepare("UPDATE sessions SET revoked_at = datetime('now') WHERE token_hash = ? AND revoked_at IS NULL").run(tokenHash);
-    if (sessionRow) {
+    if (sessionRow && !loggedAudit) {
+      loggedAudit = true;
       logAudit({
         userId: sessionRow.user_id,
         action: 'LOGOUT',
@@ -946,6 +949,8 @@ router.post('/logout', (req, res) => {
         ipAddress: getClientIp(req),
       });
     }
+  }
+  if (tokens.length > 0) {
     checkpointDatabase(true);
   }
   clearSessionCookie(req, res);

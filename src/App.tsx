@@ -237,7 +237,16 @@ export default function App() {
     const interval = setInterval(() => {
       void verifySession(false);
     }, 60_000);
-    return () => clearInterval(interval);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void verifySession(false);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [authStatus, user?.id, verifySession]);
 
   useEffect(() => {
@@ -348,16 +357,17 @@ export default function App() {
           initialPortal={wantsAdminRoute ? 'ADMIN' : 'STAFF'}
           sessionNotice={authStatus === 'expired' ? sessionNotice : ''}
           onAuthenticated={(u) => {
+            const currentRoute = getUrlRouteState();
             setUser(u);
             setAuthStatus('authenticated');
             setSessionNotice('');
             if (u.role === 'ADMIN') {
-              const nextSec = initialRoute.adminSection || 'dashboard';
+              const nextSec = currentRoute.adminSection || 'dashboard';
               setAdminSection(nextSec);
               setWantsAdminRoute(true);
               updateUrlHash('ADMIN', nextSec);
             } else {
-              const nextSec = initialRoute.staffSection || 'dashboard';
+              const nextSec = currentRoute.staffSection || 'dashboard';
               setStaffSection(nextSec);
               setWantsAdminRoute(false);
               updateUrlHash('STAFF', nextSec);

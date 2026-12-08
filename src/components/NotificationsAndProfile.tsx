@@ -12,6 +12,7 @@ export function NotificationsView({ onUnreadChange }: { onUnreadChange: (count: 
 
   async function loadNotifications() {
     setLoading(true);
+    setError('');
     try {
       const res = await apiFetch<{ notifications: NotificationItem[]; unreadCount: number }>('/api/notifications');
       setItems(res.notifications);
@@ -68,8 +69,20 @@ export function NotificationsView({ onUnreadChange }: { onUnreadChange: (count: 
         )}
       </div>
 
-      {error && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{error}</div>}
+      {error && (
+        <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800 flex flex-wrap items-center justify-between gap-3">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void loadNotifications()}
+            className="px-3 py-1 bg-white border border-red-300 rounded text-xs font-semibold text-red-800 hover:bg-red-100 shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
+      {(!error || items.length > 0) && (
       <div className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-200">
         {loading ? (
           <div className="p-8 text-center text-sm text-slate-500">Loading notifications...</div>
@@ -123,6 +136,7 @@ export function NotificationsView({ onUnreadChange }: { onUnreadChange: (count: 
           ))
         )}
       </div>
+      )}
     </div>
   );
 }

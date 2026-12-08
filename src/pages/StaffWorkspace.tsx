@@ -348,21 +348,27 @@ function StaffAvailableEquipment({ onRequestEquipment }: { onRequestEquipment: (
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
-  useEffect(() => {
+  async function loadEquipment() {
     setLoading(true);
     setLoadError('');
-    const params = new URLSearchParams();
-    if (categoryId) params.set('categoryId', categoryId);
-    if (search.trim()) params.set('search', search.trim());
-    apiFetch<{ categories: EquipmentCategory[]; equipment: EquipmentModel[] }>(`/api/staff/equipment?${params.toString()}`)
-      .then((res) => {
-        setCategories(res.categories);
-        setEquipment(res.equipment);
-      })
-      .catch((err) => {
-        setLoadError(err instanceof Error ? err.message : 'Unable to load IT equipment catalog.');
-      })
-      .finally(() => setLoading(false));
+    try {
+      const params = new URLSearchParams();
+      if (categoryId) params.set('categoryId', categoryId);
+      if (search.trim()) params.set('search', search.trim());
+      const res = await apiFetch<{ categories: EquipmentCategory[]; equipment: EquipmentModel[] }>(
+        `/api/staff/equipment?${params.toString()}`
+      );
+      setCategories(res.categories);
+      setEquipment(res.equipment);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Unable to load IT equipment catalog.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadEquipment();
   }, [categoryId, search]);
 
   return (
@@ -400,7 +406,16 @@ function StaffAvailableEquipment({ onRequestEquipment }: { onRequestEquipment: (
       </div>
 
       {loadError ? (
-        <div className="bg-white border border-red-200 rounded-lg p-6 text-sm text-red-800">{loadError}</div>
+        <div className="bg-white border border-red-200 rounded-lg p-6 flex flex-wrap items-center justify-between gap-3">
+          <span className="text-sm text-red-800">{loadError}</span>
+          <button
+            type="button"
+            onClick={() => void loadEquipment()}
+            className="px-3.5 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md shrink-0"
+          >
+            Retry
+          </button>
+        </div>
       ) : loading ? (
         <div className="bg-white border border-slate-200 rounded-lg p-8 text-center text-sm text-slate-500">
           Loading IT equipment catalog...
@@ -554,30 +569,33 @@ function StaffRequestForm({
   const [unavailableNotice, setUnavailableNotice] = useState<{ message: string; earliestReturn?: string | null } | null>(null);
   const [successMsg, setSuccessMsg] = useState('');
 
-  useEffect(() => {
+  async function loadCatalog() {
     setLoadingCatalog(true);
-    apiFetch<{ categories: EquipmentCategory[]; equipment: EquipmentModel[] }>('/api/staff/equipment')
-      .then((res) => {
-        setCategories(res.categories);
-        setEquipmentList(res.equipment);
-        if (preselectedEquipmentId) {
-          const match = res.equipment.find((e) => e.id === preselectedEquipmentId);
-          if (match) {
-            setCategoryId(String(match.category_id));
-            setEquipmentId(String(match.id));
-          }
-        } else if (preselectedCategoryId) {
-          setCategoryId(String(preselectedCategoryId));
-          const firstInCat = res.equipment.find((e) => e.category_id === preselectedCategoryId);
-          if (firstInCat) setEquipmentId(String(firstInCat.id));
+    setError('');
+    try {
+      const res = await apiFetch<{ categories: EquipmentCategory[]; equipment: EquipmentModel[] }>('/api/staff/equipment');
+      setCategories(res.categories);
+      setEquipmentList(res.equipment);
+      if (preselectedEquipmentId) {
+        const match = res.equipment.find((e) => e.id === preselectedEquipmentId);
+        if (match) {
+          setCategoryId(String(match.category_id));
+          setEquipmentId(String(match.id));
         }
-      })
-      .catch((err) => {
-        setError(err instanceof Error ? err.message : 'Unable to load equipment catalog.');
-      })
-      .finally(() => {
-        setLoadingCatalog(false);
-      });
+      } else if (preselectedCategoryId) {
+        setCategoryId(String(preselectedCategoryId));
+        const firstInCat = res.equipment.find((e) => e.category_id === preselectedCategoryId);
+        if (firstInCat) setEquipmentId(String(firstInCat.id));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load equipment catalog.');
+    } finally {
+      setLoadingCatalog(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadCatalog();
   }, [preselectedEquipmentId, preselectedCategoryId]);
 
   const filteredEquipment = categoryId
@@ -653,7 +671,20 @@ function StaffRequestForm({
         </div>
       )}
 
-      {error && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{error}</div>}
+      {error && (
+        <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800 flex flex-wrap items-center justify-between gap-3">
+          <span>{error}</span>
+          {equipmentList.length === 0 && (
+            <button
+              type="button"
+              onClick={() => void loadCatalog()}
+              className="px-3 py-1 bg-white border border-red-300 rounded text-xs font-semibold text-red-800 hover:bg-red-100 shrink-0"
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      )}
       {successMsg && (
         <div className="rounded-md bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800 flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -880,11 +911,21 @@ function StaffRequisitions() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
+  async function loadRequisitions() {
+    setLoading(true);
+    setLoadError('');
+    try {
+      const res = await apiFetch<{ requisitions: Array<Record<string, unknown>> }>('/api/staff/requisitions');
+      setRequisitions(res.requisitions);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Unable to load requisitions.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
   useEffect(() => {
-    apiFetch<{ requisitions: Array<Record<string, unknown>> }>('/api/staff/requisitions')
-      .then((res) => setRequisitions(res.requisitions))
-      .catch((err) => setLoadError(err instanceof Error ? err.message : 'Unable to load requisitions.'))
-      .finally(() => setLoading(false));
+    void loadRequisitions();
   }, []);
 
   return (
@@ -894,8 +935,20 @@ function StaffRequisitions() {
         <p className="text-sm text-slate-600 mt-0.5">Track approval status and IT review notes for your submitted requests.</p>
       </div>
 
-      {loadError && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{loadError}</div>}
+      {loadError && (
+        <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800 flex flex-wrap items-center justify-between gap-3">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={() => void loadRequisitions()}
+            className="px-3 py-1 bg-white border border-red-300 rounded text-xs font-semibold text-red-800 hover:bg-red-100 shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
+      {(!loadError || requisitions.length > 0) && (
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         {loading ? (
           <div className="p-8 text-center text-sm text-slate-500">Loading requisitions...</div>
@@ -997,6 +1050,7 @@ function StaffRequisitions() {
           </>
         )}
       </div>
+      )}
     </div>
   );
 }
@@ -1006,11 +1060,21 @@ function StaffReservations() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
+  async function loadReservations() {
+    setLoading(true);
+    setLoadError('');
+    try {
+      const res = await apiFetch<{ reservations: Array<Record<string, unknown>> }>('/api/staff/reservations');
+      setReservations(res.reservations);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Unable to load reservations.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
   useEffect(() => {
-    apiFetch<{ reservations: Array<Record<string, unknown>> }>('/api/staff/reservations')
-      .then((res) => setReservations(res.reservations))
-      .catch((err) => setLoadError(err instanceof Error ? err.message : 'Unable to load reservations.'))
-      .finally(() => setLoading(false));
+    void loadReservations();
   }, []);
 
   return (
@@ -1022,8 +1086,20 @@ function StaffReservations() {
         </p>
       </div>
 
-      {loadError && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{loadError}</div>}
+      {loadError && (
+        <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800 flex flex-wrap items-center justify-between gap-3">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={() => void loadReservations()}
+            className="px-3 py-1 bg-white border border-red-300 rounded text-xs font-semibold text-red-800 hover:bg-red-100 shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
+      {(!loadError || reservations.length > 0) && (
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         {loading ? (
           <div className="p-8 text-center text-sm text-slate-500">Loading reservations...</div>
@@ -1088,6 +1164,7 @@ function StaffReservations() {
           </>
         )}
       </div>
+      )}
     </div>
   );
 }
@@ -1097,11 +1174,21 @@ function StaffBorrowedItems() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
+  async function loadBorrowed() {
+    setLoading(true);
+    setLoadError('');
+    try {
+      const res = await apiFetch<{ borrowed: Array<Record<string, unknown>> }>('/api/staff/borrowed');
+      setBorrowed(res.borrowed);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Unable to load borrowed items.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
   useEffect(() => {
-    apiFetch<{ borrowed: Array<Record<string, unknown>> }>('/api/staff/borrowed')
-      .then((res) => setBorrowed(res.borrowed))
-      .catch((err) => setLoadError(err instanceof Error ? err.message : 'Unable to load borrowed items.'))
-      .finally(() => setLoading(false));
+    void loadBorrowed();
   }, []);
 
   return (
@@ -1113,8 +1200,20 @@ function StaffBorrowedItems() {
         </p>
       </div>
 
-      {loadError && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{loadError}</div>}
+      {loadError && (
+        <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800 flex flex-wrap items-center justify-between gap-3">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={() => void loadBorrowed()}
+            className="px-3 py-1 bg-white border border-red-300 rounded text-xs font-semibold text-red-800 hover:bg-red-100 shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
+      {(!loadError || borrowed.length > 0) && (
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         {loading ? (
           <div className="p-8 text-center text-sm text-slate-500">Loading borrowed items...</div>
@@ -1199,6 +1298,7 @@ function StaffBorrowedItems() {
           </>
         )}
       </div>
+      )}
     </div>
   );
 }
@@ -1208,11 +1308,21 @@ function StaffBorrowingHistory() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
+  async function loadHistory() {
+    setLoading(true);
+    setLoadError('');
+    try {
+      const res = await apiFetch<{ history: Array<Record<string, unknown>> }>('/api/staff/history');
+      setHistory(res.history);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Unable to load borrowing history.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
   useEffect(() => {
-    apiFetch<{ history: Array<Record<string, unknown>> }>('/api/staff/history')
-      .then((res) => setHistory(res.history))
-      .catch((err) => setLoadError(err instanceof Error ? err.message : 'Unable to load borrowing history.'))
-      .finally(() => setLoading(false));
+    void loadHistory();
   }, []);
 
   return (
@@ -1222,8 +1332,20 @@ function StaffBorrowingHistory() {
         <p className="text-sm text-slate-600 mt-0.5">Complete personal issuance and IT return verification log.</p>
       </div>
 
-      {loadError && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{loadError}</div>}
+      {loadError && (
+        <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800 flex flex-wrap items-center justify-between gap-3">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={() => void loadHistory()}
+            className="px-3 py-1 bg-white border border-red-300 rounded text-xs font-semibold text-red-800 hover:bg-red-100 shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
+      {(!loadError || history.length > 0) && (
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         {loading ? (
           <div className="p-8 text-center text-sm text-slate-500">Loading borrowing history...</div>
@@ -1296,6 +1418,7 @@ function StaffBorrowingHistory() {
           </>
         )}
       </div>
+      )}
     </div>
   );
 }

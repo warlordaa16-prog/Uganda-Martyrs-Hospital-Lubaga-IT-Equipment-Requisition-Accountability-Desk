@@ -323,10 +323,30 @@ export function AuthView({
     }
   }
 
+  function renderLoadErrorBanner() {
+    if (!loadError) return null;
+    return (
+      <div className="mb-4 rounded-lg bg-red-50 border border-red-200 p-3.5 text-sm text-red-800 flex items-center justify-between gap-3">
+        <span>{loadError}</span>
+        <button
+          type="button"
+          onClick={() => void loadStatus()}
+          className="px-3 py-1 bg-white border border-red-300 rounded text-xs font-semibold text-red-800 hover:bg-red-100 shrink-0"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+
   function renderSignInForm(targetPortal: PortalType) {
     const isAdminPortal = targetPortal === 'ADMIN';
+    const usernameInputId = isAdminPortal ? 'admin-login-username' : 'staff-login-username';
+    const passwordInputId = isAdminPortal ? 'admin-login-password' : 'staff-login-password';
     return (
       <div>
+        {renderLoadErrorBanner()}
+
         {sessionNotice && !error && !successNotice && (
           <div className="mb-4 rounded-lg bg-amber-50 border border-amber-200 p-3.5 text-sm text-amber-900">
             {sessionNotice}
@@ -344,12 +364,19 @@ export function AuthView({
           <div className="mb-4 rounded-lg bg-red-50 border border-red-200 p-3.5 text-sm text-red-800">{error}</div>
         )}
 
-        <form onSubmit={(e) => void handlePasswordLogin(e, targetPortal)} className="space-y-4">
+        <form
+          method="post"
+          action="/api/auth/login"
+          onSubmit={(e) => void handlePasswordLogin(e, targetPortal)}
+          className="space-y-4"
+        >
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+            <label htmlFor={usernameInputId} className="block text-xs font-semibold text-slate-700 mb-1.5">
               {isAdminPortal ? 'Administrator Email or Username' : 'Email or Username'}
             </label>
             <input
+              id={usernameInputId}
+              name="username"
               type="text"
               required
               spellCheck={false}
@@ -362,9 +389,13 @@ export function AuthView({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">Password</label>
+            <label htmlFor={passwordInputId} className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Password
+            </label>
             <div className="relative">
               <input
+                id={passwordInputId}
+                name="password"
                 type={showPassword ? 'text' : 'password'}
                 required
                 value={password}
@@ -408,17 +439,22 @@ export function AuthView({
       {/* Clean 3-Zone Top Navigation Bar */}
       <header className="bg-white/95 backdrop-blur border-b border-slate-200 sticky top-0 z-40">
         <div className="max-w-[1280px] mx-auto px-4 sm:px-8 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
-          <a
-            href="#portal"
-            className="text-base sm:text-lg font-bold tracking-tight text-[#0B0B14] whitespace-nowrap shrink-0"
+          <button
+            type="button"
+            onClick={() => document.getElementById('portal')?.scrollIntoView({ behavior: 'smooth' })}
+            className="text-base sm:text-lg font-bold tracking-tight text-[#0B0B14] whitespace-nowrap shrink-0 text-left"
           >
             Lubaga IT Desk
-          </a>
+          </button>
 
           <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600" aria-label="Primary">
-            <a href="#portal" className="hover:text-[#0B0B14] transition-colors whitespace-nowrap shrink-0">
+            <button
+              type="button"
+              onClick={() => jumpToStaffPortal('signin')}
+              className="hover:text-[#0B0B14] transition-colors whitespace-nowrap shrink-0"
+            >
               Staff Portal
-            </a>
+            </button>
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -583,10 +619,15 @@ export function AuthView({
 
                       <form onSubmit={handleVerifyActivation} className="space-y-3.5">
                         <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">Registered Email</label>
+                          <label htmlFor="activate-email" className="block text-xs font-semibold text-slate-700 mb-1">
+                            Registered Email
+                          </label>
                           <input
+                            id="activate-email"
+                            name="email"
                             type="email"
                             required
+                            autoComplete="email"
                             spellCheck={false}
                             value={activationEmail}
                             onChange={(e) => setActivationEmail(e.target.value)}
@@ -596,12 +637,17 @@ export function AuthView({
                         </div>
 
                         <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">6-Digit Activation OTP Code</label>
+                          <label htmlFor="activate-otp" className="block text-xs font-semibold text-slate-700 mb-1">
+                            6-Digit Activation OTP Code
+                          </label>
                           <input
+                            id="activate-otp"
+                            name="otp"
                             type="text"
                             required
                             maxLength={6}
                             inputMode="numeric"
+                            autoComplete="one-time-code"
                             spellCheck={false}
                             value={activationOtp}
                             onChange={(e) => setActivationOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
@@ -641,31 +687,25 @@ export function AuthView({
                     </div>
                   ) : (
                     <div className="mt-5">
-                      {loadError && (
-                        <div className="mb-4 rounded-lg bg-red-50 border border-red-200 p-3.5 text-sm text-red-800 flex items-center justify-between gap-3">
-                          <span>{loadError}</span>
-                          <button
-                            type="button"
-                            onClick={() => void loadStatus()}
-                            className="px-3 py-1 bg-white border border-red-300 rounded text-xs font-semibold text-red-800 hover:bg-red-100 shrink-0"
-                          >
-                            Retry
-                          </button>
-                        </div>
-                      )}
+                      {renderLoadErrorBanner()}
                       {error && (
                         <div className="mb-4 rounded-lg bg-red-50 border border-red-200 p-3.5 text-sm text-red-800">
                           {error}
                         </div>
                       )}
 
-                      <form onSubmit={handleStaffRegister} className="space-y-3.5">
+                      <form method="post" action="/api/auth/register" onSubmit={handleStaffRegister} className="space-y-3.5">
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                           <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">First Name</label>
+                            <label htmlFor="register-first-name" className="block text-xs font-semibold text-slate-700 mb-1">
+                              First Name
+                            </label>
                             <input
+                              id="register-first-name"
+                              name="first_name"
                               type="text"
                               required
+                              autoComplete="given-name"
                               spellCheck={false}
                               placeholder="First name"
                               value={registerForm.first_name}
@@ -674,10 +714,15 @@ export function AuthView({
                             />
                           </div>
                           <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">Last Name</label>
+                            <label htmlFor="register-last-name" className="block text-xs font-semibold text-slate-700 mb-1">
+                              Last Name
+                            </label>
                             <input
+                              id="register-last-name"
+                              name="last_name"
                               type="text"
                               required
+                              autoComplete="family-name"
                               spellCheck={false}
                               placeholder="Last name"
                               value={registerForm.last_name}
@@ -689,10 +734,15 @@ export function AuthView({
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                           <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">Phone Number</label>
+                            <label htmlFor="register-telephone" className="block text-xs font-semibold text-slate-700 mb-1">
+                              Phone Number
+                            </label>
                             <input
+                              id="register-telephone"
+                              name="telephone"
                               type="tel"
                               required
+                              autoComplete="tel"
                               spellCheck={false}
                               placeholder="+256 7XX XXX XXX"
                               value={registerForm.telephone}
@@ -701,11 +751,16 @@ export function AuthView({
                             />
                           </div>
                           <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            <label
+                              htmlFor={registerForm.useCustomServiceElement ? 'register-service-element' : 'register-department'}
+                              className="block text-xs font-semibold text-slate-700 mb-1"
+                            >
                               Service Element / Department
                             </label>
                             {!registerForm.useCustomServiceElement ? (
                               <select
+                                id="register-department"
+                                name="department_id"
                                 required
                                 spellCheck={false}
                                 disabled={loadingStatus && !setupStatus}
@@ -730,6 +785,8 @@ export function AuthView({
                             ) : (
                               <div className="flex gap-1.5">
                                 <input
+                                  id="register-service-element"
+                                  name="service_element"
                                   type="text"
                                   required
                                   spellCheck={false}
@@ -753,12 +810,15 @@ export function AuthView({
                         </div>
 
                         <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          <label htmlFor="register-email" className="block text-xs font-semibold text-slate-700 mb-1">
                             Email Address <span className="text-slate-400 font-normal">(for activation OTP &amp; mail)</span>
                           </label>
                           <input
+                            id="register-email"
+                            name="email"
                             type="email"
                             required
+                            autoComplete="username"
                             spellCheck={false}
                             placeholder="name@lubagahospital.org"
                             value={registerForm.email}
@@ -769,11 +829,16 @@ export function AuthView({
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                           <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+                            <label htmlFor="register-password" className="block text-xs font-semibold text-slate-700 mb-1">
+                              Password
+                            </label>
                             <input
+                              id="register-password"
+                              name="password"
                               type="password"
                               required
                               minLength={6}
+                              autoComplete="new-password"
                               placeholder="At least 6 characters"
                               value={registerForm.password}
                               onChange={(e) => setRegisterForm({ ...registerForm, password: e.target.value })}
@@ -781,11 +846,16 @@ export function AuthView({
                             />
                           </div>
                           <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">Confirm Password</label>
+                            <label htmlFor="register-confirm-password" className="block text-xs font-semibold text-slate-700 mb-1">
+                              Confirm Password
+                            </label>
                             <input
+                              id="register-confirm-password"
+                              name="confirm_password"
                               type="password"
                               required
                               minLength={6}
+                              autoComplete="new-password"
                               placeholder="Re-enter password"
                               value={registerForm.confirm_password}
                               onChange={(e) => setRegisterForm({ ...registerForm, confirm_password: e.target.value })}
@@ -863,17 +933,22 @@ export function AuthView({
                       </div>
                     ) : (
                       <div>
+                        {renderLoadErrorBanner()}
                         {error && (
                           <div className="mb-4 rounded-lg bg-red-50 border border-red-200 p-3.5 text-sm text-red-800">
                             {error}
                           </div>
                         )}
 
-                        <form onSubmit={handleAdminSetup} className="space-y-3.5">
+                        <form method="post" action="/api/auth/setup-admin" onSubmit={handleAdminSetup} className="space-y-3.5">
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                             <div>
-                              <label className="block text-xs font-semibold text-slate-700 mb-1">IT Staff Number</label>
+                              <label htmlFor="admin-setup-staff-number" className="block text-xs font-semibold text-slate-700 mb-1">
+                                IT Staff Number
+                              </label>
                               <input
+                                id="admin-setup-staff-number"
+                                name="staff_number"
                                 type="text"
                                 required
                                 spellCheck={false}
@@ -884,10 +959,15 @@ export function AuthView({
                               />
                             </div>
                             <div>
-                              <label className="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
+                              <label htmlFor="admin-setup-full-name" className="block text-xs font-semibold text-slate-700 mb-1">
+                                Full Name
+                              </label>
                               <input
+                                id="admin-setup-full-name"
+                                name="full_name"
                                 type="text"
                                 required
+                                autoComplete="name"
                                 spellCheck={false}
                                 placeholder="Administrator full name"
                                 value={adminForm.full_name}
@@ -899,8 +979,12 @@ export function AuthView({
 
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                             <div>
-                              <label className="block text-xs font-semibold text-slate-700 mb-1">Department</label>
+                              <label htmlFor="admin-setup-department" className="block text-xs font-semibold text-slate-700 mb-1">
+                                Department
+                              </label>
                               <select
+                                id="admin-setup-department"
+                                name="department_id"
                                 required
                                 spellCheck={false}
                                 value={adminForm.department_id}
@@ -915,10 +999,15 @@ export function AuthView({
                               </select>
                             </div>
                             <div>
-                              <label className="block text-xs font-semibold text-slate-700 mb-1">Role Title</label>
+                              <label htmlFor="admin-setup-job-title" className="block text-xs font-semibold text-slate-700 mb-1">
+                                Role Title
+                              </label>
                               <input
+                                id="admin-setup-job-title"
+                                name="job_title"
                                 type="text"
                                 required
+                                autoComplete="organization-title"
                                 spellCheck={false}
                                 value={adminForm.job_title}
                                 onChange={(e) => setAdminForm({ ...adminForm, job_title: e.target.value })}
@@ -929,10 +1018,15 @@ export function AuthView({
 
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                             <div>
-                              <label className="block text-xs font-semibold text-slate-700 mb-1">Official Email</label>
+                              <label htmlFor="admin-setup-email" className="block text-xs font-semibold text-slate-700 mb-1">
+                                Official Email
+                              </label>
                               <input
+                                id="admin-setup-email"
+                                name="email"
                                 type="email"
                                 required
+                                autoComplete="email"
                                 placeholder="admin@lubagahospital.org"
                                 value={adminForm.email}
                                 onChange={(e) => setAdminForm({ ...adminForm, email: e.target.value })}
@@ -940,10 +1034,15 @@ export function AuthView({
                               />
                             </div>
                             <div>
-                              <label className="block text-xs font-semibold text-slate-700 mb-1">Telephone</label>
+                              <label htmlFor="admin-setup-telephone" className="block text-xs font-semibold text-slate-700 mb-1">
+                                Telephone
+                              </label>
                               <input
+                                id="admin-setup-telephone"
+                                name="telephone"
                                 type="tel"
                                 required
+                                autoComplete="tel"
                                 placeholder="+256 7XX XXX XXX"
                                 value={adminForm.telephone}
                                 onChange={(e) => setAdminForm({ ...adminForm, telephone: e.target.value })}
@@ -953,12 +1052,15 @@ export function AuthView({
                           </div>
 
                           <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            <label htmlFor="admin-setup-username" className="block text-xs font-semibold text-slate-700 mb-1">
                               Administrator Username
                             </label>
                             <input
+                              id="admin-setup-username"
+                              name="username"
                               type="text"
                               required
+                              autoComplete="username"
                               spellCheck={false}
                               placeholder="Choose administrator username"
                               value={adminForm.username}
@@ -969,11 +1071,16 @@ export function AuthView({
 
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                             <div>
-                              <label className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+                              <label htmlFor="admin-setup-password" className="block text-xs font-semibold text-slate-700 mb-1">
+                                Password
+                              </label>
                               <input
+                                id="admin-setup-password"
+                                name="password"
                                 type="password"
                                 required
                                 minLength={6}
+                                autoComplete="new-password"
                                 placeholder="At least 6 characters"
                                 value={adminForm.password}
                                 onChange={(e) => setAdminForm({ ...adminForm, password: e.target.value })}
@@ -981,11 +1088,16 @@ export function AuthView({
                               />
                             </div>
                             <div>
-                              <label className="block text-xs font-semibold text-slate-700 mb-1">Confirm Password</label>
+                              <label htmlFor="admin-setup-confirm-password" className="block text-xs font-semibold text-slate-700 mb-1">
+                                Confirm Password
+                              </label>
                               <input
+                                id="admin-setup-confirm-password"
+                                name="confirm_password"
                                 type="password"
                                 required
                                 minLength={6}
+                                autoComplete="new-password"
                                 placeholder="Re-enter password"
                                 value={adminForm.confirm_password}
                                 onChange={(e) => setAdminForm({ ...adminForm, confirm_password: e.target.value })}
@@ -1101,10 +1213,15 @@ export function ForcePasswordChangeView({
             <form onSubmit={handleSubmit} className="mt-5 space-y-4">
               {error && <div className="rounded-lg bg-red-50 border border-red-200 p-3 text-sm text-red-800">{error}</div>}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Temporary Password</label>
+                <label htmlFor="force-current-password" className="block text-xs font-semibold text-slate-700 mb-1">
+                  Temporary Password
+                </label>
                 <input
+                  id="force-current-password"
+                  name="currentPassword"
                   type="password"
                   required
+                  autoComplete="current-password"
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
                   className="w-full h-11 sm:h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
@@ -1112,22 +1229,32 @@ export function ForcePasswordChangeView({
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">New Password</label>
+                  <label htmlFor="force-new-password" className="block text-xs font-semibold text-slate-700 mb-1">
+                    New Password
+                  </label>
                   <input
+                    id="force-new-password"
+                    name="newPassword"
                     type="password"
                     required
                     minLength={6}
+                    autoComplete="new-password"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     className="w-full h-11 sm:h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Confirm New Password</label>
+                  <label htmlFor="force-confirm-password" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Confirm New Password
+                  </label>
                   <input
+                    id="force-confirm-password"
+                    name="confirmPassword"
                     type="password"
                     required
                     minLength={6}
+                    autoComplete="new-password"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     className="w-full h-11 sm:h-10 px-3 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"

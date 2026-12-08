@@ -148,10 +148,10 @@ router.get('/requisitions', (req: AuthenticatedRequest, res) => {
   sweepExpirationsAndOverdue();
 
   const rows = db.prepare(`
-    SELECT r.*, d.name AS department_name,
+    SELECT r.*, COALESCE(d.name, 'Unassigned') AS department_name,
            reviewer.full_name AS reviewed_by_name
     FROM requisitions r
-    JOIN departments d ON d.id = r.department_id
+    LEFT JOIN departments d ON d.id = r.department_id
     LEFT JOIN users reviewer ON reviewer.id = r.reviewed_by
     WHERE r.staff_id = ?
     ORDER BY r.created_at DESC, r.id DESC
@@ -177,9 +177,9 @@ router.get('/requisitions/:id', (req: AuthenticatedRequest, res) => {
   if (!req.user) return;
   const reqId = Number(req.params.id);
   const reqRow = db.prepare(`
-    SELECT r.*, d.name AS department_name, u.full_name AS staff_name, u.staff_number
+    SELECT r.*, COALESCE(d.name, 'Unassigned') AS department_name, u.full_name AS staff_name, u.staff_number
     FROM requisitions r
-    JOIN departments d ON d.id = r.department_id
+    LEFT JOIN departments d ON d.id = r.department_id
     JOIN users u ON u.id = r.staff_id
     WHERE r.id = ?
   `).get(reqId) as (Record<string, unknown> & { staff_id: number }) | undefined;
@@ -393,13 +393,13 @@ router.get('/reservations', (req: AuthenticatedRequest, res) => {
   const reservations = db.prepare(`
     SELECT r.*, u.asset_code, e.name AS equipment_name, e.brand, e.model,
            c.name AS category_name, req.requisition_number, req.required_date, req.expected_return_date,
-           approver.full_name AS approved_by_name
+           COALESCE(approver.full_name, 'IT Desk') AS approved_by_name
     FROM reservations r
     JOIN equipment_units u ON u.id = r.equipment_unit_id
     JOIN equipment e ON e.id = u.equipment_id
     JOIN equipment_categories c ON c.id = e.category_id
     JOIN requisitions req ON req.id = r.requisition_id
-    JOIN users approver ON approver.id = r.reserved_by
+    LEFT JOIN users approver ON approver.id = r.reserved_by
     WHERE r.staff_id = ?
     ORDER BY r.reserved_at DESC
   `).all(req.user.id);
@@ -413,14 +413,14 @@ router.get('/borrowed', (req: AuthenticatedRequest, res) => {
 
   const borrowed = db.prepare(`
     SELECT i.*, u.asset_code, u.serial_number, e.name AS equipment_name, e.brand, e.model,
-           c.name AS category_name, req.requisition_number, issuer.full_name AS issued_by_name,
+           c.name AS category_name, req.requisition_number, COALESCE(issuer.full_name, 'IT Desk') AS issued_by_name,
            CAST(julianday(date('now', 'localtime')) - julianday(date(i.expected_return_date)) AS INTEGER) AS days_overdue
     FROM issuances i
     JOIN equipment_units u ON u.id = i.equipment_unit_id
     JOIN equipment e ON e.id = u.equipment_id
     JOIN equipment_categories c ON c.id = e.category_id
     JOIN requisitions req ON req.id = i.requisition_id
-    JOIN users issuer ON issuer.id = i.issued_by
+    LEFT JOIN users issuer ON issuer.id = i.issued_by
     WHERE i.staff_id = ? AND i.status = 'OUTSTANDING'
     ORDER BY i.expected_return_date ASC
   `).all(req.user.id);

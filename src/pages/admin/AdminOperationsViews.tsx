@@ -64,6 +64,7 @@ export function AdminRequisitionsView({ onNavigateToReservations }: { onNavigate
 
   async function loadRequisitions() {
     setLoading(true);
+    setError('');
     try {
       const qs = statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : '';
       const [reqRes, staffRes] = await Promise.all([
@@ -262,7 +263,18 @@ export function AdminRequisitionsView({ onNavigateToReservations }: { onNavigate
         </select>
       </div>
 
-      {error && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800 whitespace-pre-line">{error}</div>}
+      {error && (
+        <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800 flex flex-wrap items-center justify-between gap-3">
+          <span className="whitespace-pre-line">{error}</span>
+          <button
+            type="button"
+            onClick={() => void loadRequisitions()}
+            className="px-3 py-1 bg-white border border-red-300 rounded text-xs font-semibold text-red-800 hover:bg-red-100 shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
       {success && (
         <div className="rounded-md bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800 flex flex-wrap items-center justify-between gap-3">
           <span>{success}</span>
@@ -851,6 +863,7 @@ export function AdminReservationsView({ onGoToIssue }: { onGoToIssue: (reservati
 
   async function loadAll() {
     setLoading(true);
+    setError('');
     try {
       const res = await apiFetch<{ reservations: Array<Record<string, unknown>> }>('/api/admin/reservations');
       setReservations(res.reservations);
@@ -901,7 +914,18 @@ export function AdminReservationsView({ onGoToIssue }: { onGoToIssue: (reservati
         </p>
       </div>
 
-      {error && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{error}</div>}
+      {error && (
+        <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800 flex flex-wrap items-center justify-between gap-3">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void loadAll()}
+            className="px-3 py-1 bg-white border border-red-300 rounded text-xs font-semibold text-red-800 hover:bg-red-100 shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
       {success && <div className="rounded-md bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800">{success}</div>}
 
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
@@ -1036,22 +1060,31 @@ export function AdminIssuanceView({ preselectedReservationId }: { preselectedRes
   const [condition, setCondition] = useState('GOOD');
   const [accessories, setAccessories] = useState('');
   const [remarks, setRemarks] = useState('');
+  const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
   async function loadActiveReservations() {
-    const [res, staffRes] = await Promise.all([
-      apiFetch<{ reservations: Array<Record<string, unknown>> }>('/api/admin/reservations'),
-      apiFetch<{ users: Array<{ id: number; full_name: string; staff_number: string; is_active: number }> }>('/api/admin/staff'),
-    ]);
-    const active = res.reservations.filter((r) => String(r.status) === 'ACTIVE');
-    setActiveReservations(active);
-    setStaffUsers(staffRes.users.filter((u) => Number(u.is_active) === 1));
-    if (preselectedReservationId && active.some((a) => Number(a.id) === preselectedReservationId)) {
-      setSelectedId(String(preselectedReservationId));
-    } else if (!selectedId && active[0]) {
-      setSelectedId(String(active[0].id));
+    setLoading(true);
+    setError('');
+    try {
+      const [res, staffRes] = await Promise.all([
+        apiFetch<{ reservations: Array<Record<string, unknown>> }>('/api/admin/reservations'),
+        apiFetch<{ users: Array<{ id: number; full_name: string; staff_number: string; is_active: number }> }>('/api/admin/staff'),
+      ]);
+      const active = res.reservations.filter((r) => String(r.status) === 'ACTIVE');
+      setActiveReservations(active);
+      setStaffUsers(staffRes.users.filter((u) => Number(u.is_active) === 1));
+      if (preselectedReservationId && active.some((a) => Number(a.id) === preselectedReservationId)) {
+        setSelectedId(String(preselectedReservationId));
+      } else if (!selectedId && active[0]) {
+        setSelectedId(String(active[0].id));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load active reservations.');
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -1109,11 +1142,24 @@ export function AdminIssuanceView({ preselectedReservationId }: { preselectedRes
         </p>
       </div>
 
-      {error && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{error}</div>}
+      {error && (
+        <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800 flex flex-wrap items-center justify-between gap-3">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void loadActiveReservations()}
+            className="px-3 py-1 bg-white border border-red-300 rounded text-xs font-semibold text-red-800 hover:bg-red-100 shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
       {success && <div className="rounded-md bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800">{success}</div>}
 
       <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-6">
-        {activeReservations.length === 0 ? (
+        {loading ? (
+          <div className="py-8 text-center text-sm text-slate-500">Loading active reservations...</div>
+        ) : activeReservations.length === 0 ? (
           <div className="py-8 text-center text-sm text-slate-500">
             No active approved reservations waiting for physical collection. Accept a pending booking request first.
           </div>
@@ -1287,6 +1333,7 @@ export function AdminReturnsView() {
 
   async function loadOutstanding() {
     setLoading(true);
+    setError('');
     try {
       const qs = new URLSearchParams({ status: 'OUTSTANDING' });
       if (search.trim()) qs.set('search', search.trim());
@@ -1353,7 +1400,18 @@ export function AdminReturnsView() {
         </p>
       </div>
 
-      {error && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{error}</div>}
+      {error && (
+        <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800 flex flex-wrap items-center justify-between gap-3">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void loadOutstanding()}
+            className="px-3 py-1 bg-white border border-red-300 rounded text-xs font-semibold text-red-800 hover:bg-red-100 shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
       {success && <div className="rounded-md bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800">{success}</div>}
 
       <div className="bg-white border border-slate-200 rounded-lg p-4">
@@ -1618,20 +1676,24 @@ export function AdminBorrowedAndOverdueView({ onlyOverdue }: { onlyOverdue: bool
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
-  useEffect(() => {
+  async function loadIssuances() {
     setLoading(true);
     setLoadError('');
-    apiFetch<{ issuances: Array<Record<string, unknown>> }>('/api/admin/issuances?status=OUTSTANDING')
-      .then((res) => {
-        const list = onlyOverdue
-          ? res.issuances.filter((r) => Number(r.days_overdue || 0) > 0)
-          : res.issuances;
-        setRows(list);
-      })
-      .catch((err) => {
-        setLoadError(err instanceof Error ? err.message : 'Unable to load equipment custody records.');
-      })
-      .finally(() => setLoading(false));
+    try {
+      const res = await apiFetch<{ issuances: Array<Record<string, unknown>> }>('/api/admin/issuances?status=OUTSTANDING');
+      const list = onlyOverdue
+        ? res.issuances.filter((r) => Number(r.days_overdue || 0) > 0)
+        : res.issuances;
+      setRows(list);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Unable to load equipment custody records.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadIssuances();
   }, [onlyOverdue]);
 
   return (
@@ -1647,8 +1709,20 @@ export function AdminBorrowedAndOverdueView({ onlyOverdue }: { onlyOverdue: bool
         </p>
       </div>
 
-      {loadError && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{loadError}</div>}
+      {loadError && (
+        <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800 flex flex-wrap items-center justify-between gap-3">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={() => void loadIssuances()}
+            className="px-3 py-1 bg-white border border-red-300 rounded text-xs font-semibold text-red-800 hover:bg-red-100 shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
+      {(!loadError || rows.length > 0) && (
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         {loading ? (
           <div className="p-8 text-center text-sm text-slate-500">Loading equipment custody records...</div>
@@ -1733,6 +1807,7 @@ export function AdminBorrowedAndOverdueView({ onlyOverdue }: { onlyOverdue: bool
           </>
         )}
       </div>
+      )}
     </div>
   );
 }
@@ -1776,22 +1851,25 @@ export function AdminReportsView() {
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
 
+  async function loadFilters() {
+    try {
+      const [d, s, c, e] = await Promise.all([
+        apiFetch<{ departments: Department[] }>('/api/admin/departments'),
+        apiFetch<{ users: Array<{ id: number; full_name: string; staff_number: string }> }>('/api/admin/staff'),
+        apiFetch<{ categories: EquipmentCategory[] }>('/api/admin/categories'),
+        apiFetch<{ models: EquipmentModel[] }>('/api/admin/equipment'),
+      ]);
+      setDepartments(d.departments);
+      setStaffList(s.users);
+      setCategories(c.categories);
+      setModels(e.models);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Unable to load report filters.');
+    }
+  }
+
   useEffect(() => {
-    Promise.all([
-      apiFetch<{ departments: Department[] }>('/api/admin/departments'),
-      apiFetch<{ users: Array<{ id: number; full_name: string; staff_number: string }> }>('/api/admin/staff'),
-      apiFetch<{ categories: EquipmentCategory[] }>('/api/admin/categories'),
-      apiFetch<{ models: EquipmentModel[] }>('/api/admin/equipment'),
-    ])
-      .then(([d, s, c, e]) => {
-        setDepartments(d.departments);
-        setStaffList(s.users);
-        setCategories(c.categories);
-        setModels(e.models);
-      })
-      .catch((err) => {
-        setLoadError(err instanceof Error ? err.message : 'Unable to load report filters.');
-      });
+    void loadFilters();
   }, []);
 
   function buildParams() {
@@ -1856,9 +1934,14 @@ export function AdminReportsView() {
   }, [chartSummary]);
 
   async function handleExport(format: 'csv' | 'excel') {
-    const p = buildParams();
-    p.set('format', format);
-    await downloadAuthenticatedFile(`/api/admin/reports/export?${p.toString()}`, `lubaga_it_${reportType}.csv`);
+    setLoadError('');
+    try {
+      const p = buildParams();
+      p.set('format', format);
+      await downloadAuthenticatedFile(`/api/admin/reports/export?${p.toString()}`, `lubaga_it_${reportType}.csv`);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Unable to export report.');
+    }
   }
 
   return (
@@ -1890,7 +1973,21 @@ export function AdminReportsView() {
         </div>
       </div>
 
-      {loadError && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{loadError}</div>}
+      {loadError && (
+        <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800 flex flex-wrap items-center justify-between gap-3">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={() => {
+              void loadFilters();
+              void runReport();
+            }}
+            className="px-3 py-1 bg-white border border-red-300 rounded text-xs font-semibold text-red-800 hover:bg-red-100 shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Filters */}
       <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -2099,14 +2196,22 @@ export function AdminAuditLogsView() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
-  useEffect(() => {
+  async function loadLogs() {
     setLoading(true);
     setLoadError('');
-    const qs = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
-    apiFetch<{ logs: Array<Record<string, unknown>> }>(`/api/admin/audit-logs${qs}`)
-      .then((res) => setLogs(res.logs))
-      .catch((err) => setLoadError(err instanceof Error ? err.message : 'Unable to load audit logs.'))
-      .finally(() => setLoading(false));
+    try {
+      const qs = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
+      const res = await apiFetch<{ logs: Array<Record<string, unknown>> }>(`/api/admin/audit-logs${qs}`);
+      setLogs(res.logs);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Unable to load audit logs.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadLogs();
   }, [search]);
 
   return (
@@ -2118,7 +2223,18 @@ export function AdminAuditLogsView() {
         </p>
       </div>
 
-      {loadError && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{loadError}</div>}
+      {loadError && (
+        <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800 flex flex-wrap items-center justify-between gap-3">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={() => void loadLogs()}
+            className="px-3 py-1 bg-white border border-red-300 rounded text-xs font-semibold text-red-800 hover:bg-red-100 shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       <div className="bg-white border border-slate-200 rounded-lg p-4">
         <div className="relative w-full sm:max-w-md">
@@ -2218,6 +2334,7 @@ export function AdminSettingsView() {
   const [err, setErr] = useState('');
 
   async function loadSettings() {
+    setErr('');
     try {
       const res = await apiFetch<{
         settings: Record<string, string>;
@@ -2233,8 +2350,8 @@ export function AdminSettingsView() {
       setAdEnabled(Boolean(res.adEnabled));
       setFailedEmails(res.failedEmails);
       setOutboundDispatches(res.outboundDispatches || []);
-    } catch (err) {
-      setErr(err instanceof Error ? err.message : 'Unable to load system settings.');
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : 'Unable to load system settings.');
     }
   }
 
@@ -2277,15 +2394,28 @@ export function AdminSettingsView() {
   async function retryEmail(id: number) {
     setMsg('');
     setErr('');
-    const res = await apiFetch<{ sent: boolean; error?: string }>(`/api/admin/notifications/${id}/retry-email`, {
-      method: 'POST',
-    });
-    if (res.sent) {
-      setMsg('Notification email delivered.');
-    } else {
-      setErr(res.error || 'Email delivery failed.');
+    try {
+      const res = await apiFetch<{ sent: boolean; error?: string }>(`/api/admin/notifications/${id}/retry-email`, {
+        method: 'POST',
+      });
+      if (res.sent) {
+        setMsg('Notification email delivered.');
+      } else {
+        setErr(res.error || 'Email delivery failed.');
+      }
+      await loadSettings();
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : 'Unable to retry email delivery.');
     }
-    await loadSettings();
+  }
+
+  async function handleDownloadBackup(path: string, filename: string) {
+    setErr('');
+    try {
+      await downloadAuthenticatedFile(path, filename);
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : 'Unable to download backup file.');
+    }
   }
 
   return (
@@ -2297,7 +2427,18 @@ export function AdminSettingsView() {
         </p>
       </div>
 
-      {err && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{err}</div>}
+      {err && (
+        <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800 flex flex-wrap items-center justify-between gap-3">
+          <span>{err}</span>
+          <button
+            type="button"
+            onClick={() => void loadSettings()}
+            className="px-3 py-1 bg-white border border-red-300 rounded text-xs font-semibold text-red-800 hover:bg-red-100 shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
       {msg && (
         <div className="rounded-md bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800 flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -2586,7 +2727,7 @@ export function AdminSettingsView() {
         <div className="flex flex-col sm:flex-row flex-wrap gap-3">
           <button
             type="button"
-            onClick={() => void downloadAuthenticatedFile('/api/admin/backup/json', 'lubaga_it_backup.json')}
+            onClick={() => void handleDownloadBackup('/api/admin/backup/json', 'lubaga_it_backup.json')}
             className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm font-medium text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md"
           >
             <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -2594,7 +2735,9 @@ export function AdminSettingsView() {
           </button>
           <button
             type="button"
-            onClick={() => void downloadAuthenticatedFile('/api/admin/backup/schema-sql', 'lubaga_it_equipment_mysql_schema.sql')}
+            onClick={() =>
+              void handleDownloadBackup('/api/admin/backup/schema-sql', 'lubaga_it_equipment_mysql_schema.sql')
+            }
             className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 min-h-[44px] sm:min-h-0 text-sm font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-md"
           >
             <ShieldAlert className="w-4 h-4 shrink-0" aria-hidden="true" />

@@ -62,6 +62,40 @@ export class ApiError extends Error {
   }
 }
 
+const NETWORK_ERROR_MESSAGE =
+  'Unable to reach the hospital server right now. Please check your connection and retry.';
+const RETRYABLE_STATUSES = new Set([502, 503, 504]);
+const RETRY_DELAYS_MS = [300, 600];
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function fetchWithRetry(path: string, init: RequestInit): Promise<Response> {
+  const method = (init.method || 'GET').toUpperCase();
+  const canRetry = method === 'GET' || method === 'HEAD';
+  const maxAttempts = canRetry ? RETRY_DELAYS_MS.length + 1 : 1;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      const res = await fetch(path, init);
+      if (canRetry && RETRYABLE_STATUSES.has(res.status) && attempt < maxAttempts - 1) {
+        await delay(RETRY_DELAYS_MS[attempt]);
+        continue;
+      }
+      return res;
+    } catch {
+      if (canRetry && attempt < maxAttempts - 1) {
+        await delay(RETRY_DELAYS_MS[attempt]);
+        continue;
+      }
+      throw new ApiError(NETWORK_ERROR_MESSAGE, 0);
+    }
+  }
+
+  throw new ApiError(NETWORK_ERROR_MESSAGE, 0);
+}
+
 export async function apiFetch<T>(
   path: string,
   options: RequestInit & { stepUpToken?: string } = {}
@@ -78,7 +112,7 @@ export async function apiFetch<T>(
     headers.set('x-biometric-stepup', options.stepUpToken);
   }
 
-  const res = await fetch(path, {
+  const res = await fetchWithRetry(path, {
     ...options,
     credentials: 'include',
     headers,
@@ -90,7 +124,17 @@ export async function apiFetch<T>(
     try {
       parsed = JSON.parse(text) as Record<string, unknown>;
     } catch {
-      parsed = { error: text };
+      const trimmed = text.trim().toLowerCase();
+      if (trimmed.startsWith('<!doctype') || trimmed.startsWith('<html')) {
+        parsed = {
+          error:
+            res.status >= 500
+              ? `Server temporarily unavailable (${res.status}). Please retry.`
+              : `Unexpected server response (${res.status}).`,
+        };
+      } else {
+        parsed = { error: text };
+      }
     }
   }
 
@@ -116,7 +160,7 @@ export async function downloadAuthenticatedFile(path: string, fallbackFilename: 
   if (accessToken) {
     headers.set('Authorization', `Bearer ${accessToken}`);
   }
-  const res = await fetch(path, {
+  const res = await fetchWithRetry(path, {
     credentials: 'include',
     headers,
   });
@@ -128,7 +172,17 @@ export async function downloadAuthenticatedFile(path: string, fallbackFilename: 
         listener('Session expired or signed out. Please sign in again.');
       }
     }
-    throw new Error(errText || 'Failed to download file.');
+    let message = errText || `Failed to download file (${res.status}).`;
+    try {
+      const parsed = JSON.parse(errText) as Record<string, unknown>;
+      if (typeof parsed.error === 'string') message = parsed.error;
+    } catch {
+      const trimmed = errText.trim().toLowerCase();
+      if (trimmed.startsWith('<!doctype') || trimmed.startsWith('<html')) {
+        message = NETWORK_ERROR_MESSAGE;
+      }
+    }
+    throw new ApiError(message, res.status);
   }
 
   const disposition = res.headers.get('Content-Disposition') || '';

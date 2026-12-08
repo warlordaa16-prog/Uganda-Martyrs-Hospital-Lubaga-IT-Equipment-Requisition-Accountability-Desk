@@ -709,6 +709,7 @@ export function AdminStaffView() {
 
   async function loadAll() {
     setLoading(true);
+    setError('');
     try {
       const [uRes, dRes] = await Promise.all([
         apiFetch<{ users: Array<Record<string, unknown>> }>('/api/admin/staff'),
@@ -822,16 +823,26 @@ export function AdminStaffView() {
   }
 
   async function openBiometrics(u: Record<string, unknown>) {
-    const res = await apiFetch<{ credentials: WebAuthnCredentialItem[] }>(`/api/admin/staff/${u.id}/biometrics`);
-    setBiometricsTarget({ user: u, creds: res.credentials });
+    setError('');
+    try {
+      const res = await apiFetch<{ credentials: WebAuthnCredentialItem[] }>(`/api/admin/staff/${u.id}/biometrics`);
+      setBiometricsTarget({ user: u, creds: res.credentials });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load biometric passkeys for this user.');
+    }
   }
 
   async function revokeBiometric(credId: number) {
-    await apiFetch(`/api/auth/webauthn/credentials/${credId}`, { method: 'DELETE' });
-    if (biometricsTarget) {
-      await openBiometrics(biometricsTarget.user);
+    setError('');
+    try {
+      await apiFetch(`/api/auth/webauthn/credentials/${credId}`, { method: 'DELETE' });
+      if (biometricsTarget) {
+        await openBiometrics(biometricsTarget.user);
+      }
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to revoke biometric passkey.');
     }
-    await loadAll();
   }
 
   const filtered = users.filter((u) => {
@@ -858,7 +869,18 @@ export function AdminStaffView() {
         </button>
       </div>
 
-      {error && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{error}</div>}
+      {error && (
+        <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800 flex flex-wrap items-center justify-between gap-3">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void loadAll()}
+            className="px-3 py-1 bg-white border border-red-300 rounded text-xs font-semibold text-red-800 hover:bg-red-100 shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
       {success && (
         <div className="rounded-md bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800 flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -1250,6 +1272,7 @@ export function AdminDepartmentsView() {
   const [success, setSuccess] = useState('');
 
   async function loadDepts() {
+    setError('');
     try {
       const res = await apiFetch<{ departments: Department[] }>('/api/admin/departments');
       setDepartments(res.departments);
@@ -1298,7 +1321,18 @@ export function AdminDepartmentsView() {
         <p className="text-sm text-slate-600 mt-0.5">Register and manage Lubaga Hospital clinical and administrative departments.</p>
       </div>
 
-      {error && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{error}</div>}
+      {error && (
+        <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800 flex flex-wrap items-center justify-between gap-3">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void loadDepts()}
+            className="px-3 py-1 bg-white border border-red-300 rounded text-xs font-semibold text-red-800 hover:bg-red-100 shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
       {success && <div className="rounded-md bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800">{success}</div>}
 
       <form onSubmit={handleSave} className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
@@ -1447,6 +1481,7 @@ export function AdminCategoriesView() {
   const [error, setError] = useState('');
 
   async function loadCats() {
+    setError('');
     try {
       const res = await apiFetch<{ categories: EquipmentCategory[] }>('/api/admin/categories');
       setCategories(res.categories);
@@ -1493,7 +1528,18 @@ export function AdminCategoriesView() {
         </p>
       </div>
 
-      {error && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{error}</div>}
+      {error && (
+        <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800 flex flex-wrap items-center justify-between gap-3">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void loadCats()}
+            className="px-3 py-1 bg-white border border-red-300 rounded text-xs font-semibold text-red-800 hover:bg-red-100 shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
         <div className="sm:col-span-2">
@@ -1664,6 +1710,7 @@ export function AdminInventoryView() {
   const [editingUnit, setEditingUnit] = useState<EquipmentUnit | null>(null);
 
   async function loadAll() {
+    setError('');
     try {
       const [eqRes, catRes] = await Promise.all([
         apiFetch<{ models: EquipmentModel[]; units: EquipmentUnit[] }>('/api/admin/equipment'),
@@ -1839,7 +1886,18 @@ export function AdminInventoryView() {
         </div>
       </div>
 
-      {error && <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800">{error}</div>}
+      {error && (
+        <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800 flex flex-wrap items-center justify-between gap-3">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void loadAll()}
+            className="px-3 py-1 bg-white border border-red-300 rounded text-xs font-semibold text-red-800 hover:bg-red-100 shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
       {success && <div className="rounded-md bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800">{success}</div>}
 
       {showModelForm && (

@@ -104,13 +104,13 @@ router.get('/dashboard', (_req, res) => {
   const overdueItems = db.prepare(`
     SELECT i.id, i.issuance_number, i.issued_at, i.expected_return_date,
            u.asset_code, e.name AS equipment_name,
-           s.full_name AS borrower_name, s.staff_number, d.name AS department_name,
+           s.full_name AS borrower_name, s.staff_number, COALESCE(d.name, 'Unassigned') AS department_name,
            CAST(julianday(date('now', 'localtime')) - julianday(date(i.expected_return_date)) AS INTEGER) AS days_overdue
     FROM issuances i
     JOIN equipment_units u ON u.id = i.equipment_unit_id
     JOIN equipment e ON e.id = u.equipment_id
     JOIN users s ON s.id = i.staff_id
-    JOIN departments d ON d.id = s.department_id
+    LEFT JOIN departments d ON d.id = s.department_id
     WHERE i.status = 'OUTSTANDING' AND date(i.expected_return_date) < date('now', 'localtime')
     ORDER BY days_overdue DESC
     LIMIT 10
@@ -145,11 +145,11 @@ router.get('/dashboard', (_req, res) => {
     SELECT r.id, r.requisition_number, r.purpose, r.booking_mode, r.scheduled_at,
            r.required_date, r.expected_return_date, r.created_at,
            s.full_name AS staff_name, s.staff_number, s.telephone AS staff_phone, s.email AS staff_email,
-           d.name AS department_name,
+           COALESCE(d.name, 'Unassigned') AS department_name,
            GROUP_CONCAT(e.name || ' (x' || ri.quantity_requested || ')', ', ') AS items_summary
     FROM requisitions r
     JOIN users s ON s.id = r.staff_id
-    JOIN departments d ON d.id = r.department_id
+    LEFT JOIN departments d ON d.id = r.department_id
     LEFT JOIN requisition_items ri ON ri.requisition_id = r.id
     LEFT JOIN equipment e ON e.id = ri.equipment_id
     WHERE r.status = 'PENDING'
@@ -161,11 +161,11 @@ router.get('/dashboard', (_req, res) => {
   const recentRequisitions = db.prepare(`
     SELECT r.id, r.requisition_number, r.status, r.booking_mode, r.scheduled_at,
            r.required_date, r.expected_return_date, r.created_at,
-           s.full_name AS staff_name, d.name AS department_name,
+           s.full_name AS staff_name, COALESCE(d.name, 'Unassigned') AS department_name,
            GROUP_CONCAT(e.name || ' (x' || ri.quantity_requested || ')', ', ') AS items_summary
     FROM requisitions r
     JOIN users s ON s.id = r.staff_id
-    JOIN departments d ON d.id = r.department_id
+    LEFT JOIN departments d ON d.id = r.department_id
     LEFT JOIN requisition_items ri ON ri.requisition_id = r.id
     LEFT JOIN equipment e ON e.id = ri.equipment_id
     GROUP BY r.id
@@ -286,13 +286,16 @@ router.put('/departments/:id', (req: AuthenticatedRequest, res) => {
 
 router.get('/staff', (_req, res) => {
   const users = db.prepare(`
-    SELECT u.id, u.staff_number, u.full_name, u.department_id, d.name AS department_name, d.code AS department_code,
+    SELECT u.id, u.staff_number, u.full_name, u.department_id,
+           COALESCE(d.name, 'Unassigned') AS department_name,
+           COALESCE(d.code, 'N/A') AS department_code,
            u.job_title, u.email, u.telephone, u.username, u.role, u.is_active,
+           u.is_verified, u.auth_provider,
            u.must_change_password, u.last_login_at, u.created_at,
            (SELECT COUNT(*) FROM webauthn_credentials wc WHERE wc.user_id = u.id) AS biometric_count,
            (SELECT COUNT(*) FROM issuances i WHERE i.staff_id = u.id AND i.status = 'OUTSTANDING') AS active_borrowings
     FROM users u
-    JOIN departments d ON d.id = u.department_id
+    LEFT JOIN departments d ON d.id = u.department_id
     ORDER BY u.role ASC, u.full_name ASC
   `).all();
   res.json({ users });
@@ -907,10 +910,10 @@ router.get('/requisitions', (req, res) => {
 
   const rows = db.prepare(`
     SELECT r.*, s.full_name AS staff_name, s.staff_number, s.email AS staff_email, s.telephone AS staff_phone,
-           d.name AS department_name, reviewer.full_name AS reviewed_by_name
+           COALESCE(d.name, 'Unassigned') AS department_name, reviewer.full_name AS reviewed_by_name
     FROM requisitions r
     JOIN users s ON s.id = r.staff_id
-    JOIN departments d ON d.id = r.department_id
+    LEFT JOIN departments d ON d.id = r.department_id
     LEFT JOIN users reviewer ON reviewer.id = r.reviewed_by
     ${statusFilter ? 'WHERE r.status = ?' : ''}
     ORDER BY
@@ -1161,7 +1164,7 @@ router.get('/reservations', (_req, res) => {
     SELECT r.*, u.asset_code, u.serial_number, u.physical_condition,
            e.name AS equipment_name, e.brand, e.model, c.name AS category_name,
            req.requisition_number, req.purpose, req.required_date, req.expected_return_date,
-           s.full_name AS staff_name, s.staff_number, d.name AS department_name,
+           s.full_name AS staff_name, s.staff_number, COALESCE(d.name, 'Unassigned') AS department_name,
            approver.full_name AS reserved_by_name
     FROM reservations r
     JOIN equipment_units u ON u.id = r.equipment_unit_id
@@ -1169,7 +1172,7 @@ router.get('/reservations', (_req, res) => {
     JOIN equipment_categories c ON c.id = e.category_id
     JOIN requisitions req ON req.id = r.requisition_id
     JOIN users s ON s.id = r.staff_id
-    JOIN departments d ON d.id = s.department_id
+    LEFT JOIN departments d ON d.id = s.department_id
     JOIN users approver ON approver.id = r.reserved_by
     ORDER BY
       CASE WHEN r.status = 'ACTIVE' THEN 0 ELSE 1 END,
@@ -1488,7 +1491,7 @@ router.get('/issuances', (req, res) => {
     SELECT i.*, u.asset_code, u.serial_number, e.name AS equipment_name, e.brand, e.model,
            c.name AS category_name, req.requisition_number, req.purpose,
            s.full_name AS borrower_name, s.staff_number, s.telephone AS borrower_phone,
-           d.name AS department_name, issuer.full_name AS issued_by_name,
+           COALESCE(d.name, 'Unassigned') AS department_name, issuer.full_name AS issued_by_name,
            ret.returned_at, ret.condition_on_return, ret.damage_description, ret.missing_accessories,
            ret.returned_by_name, ret.acknowledged_return, ret.tat_hours, ret.tat_exceeded,
            receiver.full_name AS received_by_name,
@@ -1500,7 +1503,7 @@ router.get('/issuances', (req, res) => {
     JOIN equipment_categories c ON c.id = e.category_id
     JOIN requisitions req ON req.id = i.requisition_id
     JOIN users s ON s.id = i.staff_id
-    JOIN departments d ON d.id = s.department_id
+    LEFT JOIN departments d ON d.id = s.department_id
     JOIN users issuer ON issuer.id = i.issued_by
     LEFT JOIN returns ret ON ret.issuance_id = i.id
     LEFT JOIN users receiver ON receiver.id = ret.received_by
@@ -1518,6 +1521,28 @@ router.get('/issuances', (req, res) => {
     : rows;
 
   res.json({ issuances: filtered });
+});
+
+router.get('/returns', (_req, res) => {
+  sweepExpirationsAndOverdue();
+  const returns = db.prepare(`
+    SELECT ret.*, i.issuance_number, i.issued_at, i.expected_return_date, i.issued_to_name,
+           u.asset_code, e.name AS equipment_name, c.name AS category_name,
+           req.requisition_number, s.full_name AS borrower_name, s.staff_number,
+           COALESCE(d.name, 'Unassigned') AS department_name,
+           receiver.full_name AS received_by_name
+    FROM returns ret
+    JOIN issuances i ON i.id = ret.issuance_id
+    JOIN equipment_units u ON u.id = ret.equipment_unit_id
+    JOIN equipment e ON e.id = u.equipment_id
+    JOIN equipment_categories c ON c.id = e.category_id
+    JOIN requisitions req ON req.id = i.requisition_id
+    JOIN users s ON s.id = i.staff_id
+    LEFT JOIN departments d ON d.id = s.department_id
+    LEFT JOIN users receiver ON receiver.id = ret.received_by
+    ORDER BY ret.returned_at DESC, ret.id DESC
+  `).all();
+  res.json({ returns });
 });
 
 function parseTimestampMs(raw: string): number {
