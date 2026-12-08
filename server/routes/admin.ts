@@ -173,6 +173,22 @@ router.get('/dashboard', (_req, res) => {
     LIMIT 8
   `).all();
 
+  const recentIssuances = db.prepare(`
+    SELECT i.id, i.issuance_number, i.issued_at, i.expected_return_date, i.status,
+           u.asset_code, e.name AS equipment_name,
+           COALESCE(NULLIF(i.issued_to_name, ''), s.full_name) AS borrower_name,
+           req.requisition_number,
+           ret.returned_at, ret.condition_on_return
+    FROM issuances i
+    JOIN equipment_units u ON u.id = i.equipment_unit_id
+    JOIN equipment e ON e.id = u.equipment_id
+    JOIN users s ON s.id = i.staff_id
+    JOIN requisitions req ON req.id = i.requisition_id
+    LEFT JOIN returns ret ON ret.issuance_id = i.id
+    ORDER BY i.issued_at DESC, i.id DESC
+    LIMIT 8
+  `).all();
+
   res.json({
     summary: {
       totalUnits: unitCounts.total_units || 0,
@@ -199,6 +215,7 @@ router.get('/dashboard', (_req, res) => {
     },
     overdueItems,
     recentRequisitions,
+    recentIssuances,
   });
 });
 

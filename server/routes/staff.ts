@@ -87,6 +87,33 @@ router.get('/dashboard', (req: AuthenticatedRequest, res) => {
     ORDER BY c.name ASC
   `).all();
 
+  const recentRequisitionRows = db.prepare(`
+    SELECT r.id, r.requisition_number, r.purpose, r.booking_mode, r.scheduled_at,
+           r.required_date, r.expected_return_date, r.status, r.rejection_reason, r.created_at,
+           GROUP_CONCAT(e.name || ' (x' || ri.quantity_requested || ')', ', ') AS items_summary
+    FROM requisitions r
+    LEFT JOIN requisition_items ri ON ri.requisition_id = r.id
+    LEFT JOIN equipment e ON e.id = ri.equipment_id
+    WHERE r.staff_id = ?
+    GROUP BY r.id
+    ORDER BY r.created_at DESC, r.id DESC
+    LIMIT 10
+  `).all(staffId);
+
+  const recentHistory = db.prepare(`
+    SELECT i.id, i.issuance_number, i.issued_at, i.expected_return_date, i.status,
+           u.asset_code, e.name AS equipment_name, req.requisition_number,
+           ret.returned_at, ret.condition_on_return
+    FROM issuances i
+    JOIN equipment_units u ON u.id = i.equipment_unit_id
+    JOIN equipment e ON e.id = u.equipment_id
+    JOIN requisitions req ON req.id = i.requisition_id
+    LEFT JOIN returns ret ON ret.issuance_id = i.id
+    WHERE i.staff_id = ?
+    ORDER BY i.issued_at DESC, i.id DESC
+    LIMIT 8
+  `).all(staffId);
+
   res.json({
     stats: {
       pendingRequisitions,
@@ -97,6 +124,8 @@ router.get('/dashboard', (req: AuthenticatedRequest, res) => {
     categoryStock,
     borrowedItems,
     activeReservations: activeReservationList,
+    recentRequisitions: recentRequisitionRows,
+    recentHistory,
     recentNotifications,
   });
 });

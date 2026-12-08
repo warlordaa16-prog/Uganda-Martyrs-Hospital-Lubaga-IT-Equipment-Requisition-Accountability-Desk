@@ -158,6 +158,27 @@ router.get('/setup-status', (_req, res) => {
   const departments = db
     .prepare('SELECT id, name, code FROM departments WHERE is_active = 1 ORDER BY name ASC')
     .all();
+  const unitCounts = db.prepare(`
+    SELECT
+      COUNT(*) AS total_units,
+      SUM(CASE WHEN status = 'AVAILABLE' THEN 1 ELSE 0 END) AS available_units,
+      SUM(CASE WHEN status = 'RESERVED' THEN 1 ELSE 0 END) AS reserved_units,
+      SUM(CASE WHEN status = 'BORROWED' THEN 1 ELSE 0 END) AS borrowed_units
+    FROM equipment_units
+    WHERE status NOT IN ('RETIRED', 'LOST')
+  `).get() as { total_units: number; available_units: number | null; reserved_units: number | null; borrowed_units: number | null };
+  const categoryStock = db.prepare(`
+    SELECT c.id, c.name, c.code_prefix, c.description,
+           COUNT(eu.id) AS total_units,
+           SUM(CASE WHEN eu.status = 'AVAILABLE' THEN 1 ELSE 0 END) AS available_units,
+           SUM(CASE WHEN eu.status = 'BORROWED' THEN 1 ELSE 0 END) AS borrowed_units
+    FROM equipment_categories c
+    LEFT JOIN equipment e ON e.category_id = c.id AND e.is_active = 1
+    LEFT JOIN equipment_units eu ON eu.equipment_id = e.id AND eu.status NOT IN ('RETIRED', 'LOST')
+    WHERE c.is_active = 1
+    GROUP BY c.id
+    ORDER BY c.name ASC
+  `).all();
   const adCfg = getActiveDirectoryConfig();
   res.json({
     initialized: row.cnt > 0,
@@ -165,6 +186,16 @@ router.get('/setup-status', (_req, res) => {
     hasStaff: staffRow.cnt > 0,
     totalUsers: row.cnt,
     departments,
+    publicOverview: {
+      summary: {
+        totalUnits: unitCounts.total_units || 0,
+        availableUnits: unitCounts.available_units || 0,
+        reservedUnits: unitCounts.reserved_units || 0,
+        borrowedUnits: unitCounts.borrowed_units || 0,
+        activeCategories: categoryStock.length,
+      },
+      categoryStock,
+    },
     adEnabled: adCfg.enabled,
     adDomain: adCfg.domain,
     azureAdEnabled: Boolean(adCfg.azureTenantId && adCfg.azureClientId),

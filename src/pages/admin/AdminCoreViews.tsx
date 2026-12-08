@@ -70,6 +70,7 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
     };
     overdueItems: Array<Record<string, unknown>>;
     recentRequisitions: Array<Record<string, unknown>>;
+    recentIssuances?: Array<Record<string, unknown>>;
   } | null>(null);
   const [loading, setLoading] = useState(true);
   const [approveTarget, setApproveTarget] = useState<Record<string, unknown> | null>(null);
@@ -642,6 +643,60 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
           </>
         )}
       </div>
+
+      {/* Recent Issuances & Returns */}
+      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-slate-900">Recent Equipment Issuances &amp; Returns</h3>
+          <button
+            type="button"
+            onClick={() => onNavigate('borrowed')}
+            className="text-xs font-medium text-[#0B1F3A] hover:underline min-h-[36px] sm:min-h-0 flex items-center"
+          >
+            View All Custody Records
+          </button>
+        </div>
+        {(data.recentIssuances || []).length === 0 ? (
+          <div className="p-8 text-center text-sm text-slate-500">No equipment issuances recorded yet.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-sm">
+              <thead className="bg-slate-50 text-xs text-slate-600 border-b border-slate-200">
+                <tr>
+                  <th className="py-2.5 px-4 font-medium">Issuance #</th>
+                  <th className="py-2.5 px-4 font-medium">Asset</th>
+                  <th className="py-2.5 px-4 font-medium">Borrower</th>
+                  <th className="py-2.5 px-4 font-medium">Issued</th>
+                  <th className="py-2.5 px-4 font-medium">Returned</th>
+                  <th className="py-2.5 px-4 font-medium">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {(data.recentIssuances || []).map((iss) => (
+                  <tr key={String(iss.id)} className="hover:bg-slate-50">
+                    <td className="py-2.5 px-4 font-mono text-xs font-semibold text-slate-900">{String(iss.issuance_number)}</td>
+                    <td className="py-2.5 px-4 text-slate-900">
+                      {String(iss.equipment_name)}{' '}
+                      <span className="font-mono text-xs text-slate-500">({String(iss.asset_code)})</span>
+                    </td>
+                    <td className="py-2.5 px-4 text-slate-700">{String(iss.borrower_name)}</td>
+                    <td className="py-2.5 px-4 font-mono text-xs tabular-nums text-slate-600">
+                      {formatDateTime(String(iss.issued_at))}
+                    </td>
+                    <td className="py-2.5 px-4 font-mono text-xs tabular-nums text-slate-600">
+                      {iss.returned_at ? formatDateTime(String(iss.returned_at)) : '—'}
+                    </td>
+                    <td className="py-2.5 px-4">
+                      <StatusTag status={String(iss.status)} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
       <ConfirmModal
         open={Boolean(approveTarget)}
         title={`Accept Booking Request ${String(approveTarget?.requisition_number || '')}`}

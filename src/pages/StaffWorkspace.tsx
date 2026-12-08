@@ -104,6 +104,8 @@ function StaffDashboardHome({
     categoryStock?: CategoryStockItem[];
     borrowedItems: Array<Record<string, unknown>>;
     activeReservations: Array<Record<string, unknown>>;
+    recentRequisitions?: Array<Record<string, unknown>>;
+    recentHistory?: Array<Record<string, unknown>>;
     recentNotifications: Array<Record<string, unknown>>;
   } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -336,6 +338,113 @@ function StaffDashboardHome({
           )}
         </div>
       </div>
+
+      {/* Active Reservations Ready for Collection */}
+      {data.activeReservations.length > 0 && (
+        <div className="bg-white border border-emerald-200 rounded-lg overflow-hidden">
+          <div className="px-5 py-3.5 bg-emerald-50/70 border-b border-emerald-200 flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-emerald-950">Approved Reservations Ready for Collection</h3>
+            <button
+              type="button"
+              onClick={() => onNavigate('reservations')}
+              className="text-xs font-semibold text-emerald-800 hover:underline"
+            >
+              View Reservations
+            </button>
+          </div>
+          <div className="divide-y divide-slate-200">
+            {data.activeReservations.map((resv) => (
+              <div key={String(resv.id)} className="px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-semibold text-slate-900">
+                    {String(resv.equipment_name)}{' '}
+                    <span className="font-mono text-xs text-slate-500">({String(resv.asset_code)})</span>
+                  </div>
+                  <div className="text-xs text-slate-500 tabular-nums mt-0.5">
+                    Req {String(resv.requisition_number)} · Collect before {formatDateTime(String(resv.expires_at))}
+                  </div>
+                </div>
+                <StatusTag status={String(resv.status)} />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* My Recent Bookings & Past Entries */}
+      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">My Bookings &amp; Past Entries</h3>
+            <p className="text-xs text-slate-500">All submitted equipment requests and their current status.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('requisitions')}
+            className="text-xs font-medium text-[#0B1F3A] hover:underline"
+          >
+            View All Bookings
+          </button>
+        </div>
+        {(data.recentRequisitions || []).length === 0 ? (
+          <div className="py-8 text-center text-sm text-slate-500">No bookings submitted yet.</div>
+        ) : (
+          <div className="divide-y divide-slate-200">
+            {(data.recentRequisitions || []).map((r) => (
+              <div key={String(r.id)} className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-xs font-semibold text-slate-900">{String(r.requisition_number)}</span>
+                    <span className="text-sm font-medium text-slate-900">{String(r.items_summary || 'Equipment Request')}</span>
+                  </div>
+                  <div className="text-xs text-slate-600 mt-0.5 truncate">{String(r.purpose)}</div>
+                  <div className="text-xs text-slate-500 tabular-nums mt-0.5">
+                    Need: {formatDateOnly(String(r.required_date))} · Return: {formatDateOnly(String(r.expected_return_date))}
+                    {r.rejection_reason ? ` · Note: ${String(r.rejection_reason)}` : ''}
+                  </div>
+                </div>
+                <StatusTag status={String(r.status)} />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Recent Borrowing & Return History */}
+      {(data.recentHistory || []).length > 0 && (
+        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">Recent Borrowing &amp; Return History</h3>
+              <p className="text-xs text-slate-500">Past equipment issuances and verified returns.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('history')}
+              className="text-xs font-medium text-[#0B1F3A] hover:underline"
+            >
+              Full History
+            </button>
+          </div>
+          <div className="divide-y divide-slate-200">
+            {(data.recentHistory || []).map((h) => (
+              <div key={String(h.id)} className="px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-medium text-slate-900">
+                    {String(h.equipment_name)}{' '}
+                    <span className="font-mono text-xs text-slate-500">({String(h.asset_code)})</span>
+                  </div>
+                  <div className="text-xs text-slate-500 tabular-nums mt-0.5">
+                    {String(h.issuance_number)} · Issued {formatDateTime(String(h.issued_at))}
+                    {h.returned_at ? ` · Returned ${formatDateTime(String(h.returned_at))}` : ''}
+                  </div>
+                </div>
+                <StatusTag status={String(h.status)} />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

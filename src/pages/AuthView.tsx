@@ -13,7 +13,7 @@ import React, { useEffect, useState } from 'react';
 import { BiometricPanel } from '../components/BiometricPanel';
 import { OfflineIndicator, PWAInstallButton } from '../components/PWAControls';
 import { ApiError, apiFetch, setAccessToken } from '../lib/api';
-import type { Department, UserProfile } from '../types';
+import type { CategoryStockItem, Department, UserProfile } from '../types';
 
 interface SetupStatus {
   initialized: boolean;
@@ -21,6 +21,16 @@ interface SetupStatus {
   hasStaff?: boolean;
   totalUsers: number;
   departments: Department[];
+  publicOverview?: {
+    summary: {
+      totalUnits: number;
+      availableUnits: number;
+      reservedUnits: number;
+      borrowedUnits: number;
+      activeCategories: number;
+    };
+    categoryStock: CategoryStockItem[];
+  };
 }
 
 type PortalType = 'STAFF' | 'ADMIN';
@@ -1137,6 +1147,89 @@ export function AuthView({
 
         </div>
       </section>
+
+      {/* Public Non-PII Live Hospital Equipment Stock Overview (visible even when signed out) */}
+      {setupStatus?.publicOverview && (
+        <section className="bg-[#0E0E1A] border-t border-white/10 py-10 px-4 sm:px-8 text-white">
+          <div className="max-w-[1280px] mx-auto space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h2 className="text-lg sm:text-xl font-bold text-white">Live Hospital IT Equipment Stock</h2>
+                <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
+                  Current store availability across active categories. Sign in to view your personal bookings and past entries.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => jumpToStaffPortal('signin')}
+                className="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-lg transition-colors whitespace-nowrap"
+              >
+                Sign In to View My Entries
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="bg-white/5 border border-white/10 rounded-lg p-4">
+                <div className="text-xs text-slate-400">Total Registered Units</div>
+                <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-white">
+                  {setupStatus.publicOverview.summary.totalUnits}
+                </div>
+              </div>
+              <div className="bg-white/5 border border-white/10 rounded-lg p-4">
+                <div className="text-xs text-slate-400">Available in Store</div>
+                <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-emerald-400">
+                  {setupStatus.publicOverview.summary.availableUnits}
+                </div>
+              </div>
+              <div className="bg-white/5 border border-white/10 rounded-lg p-4">
+                <div className="text-xs text-slate-400">Currently Borrowed</div>
+                <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-indigo-300">
+                  {setupStatus.publicOverview.summary.borrowedUnits}
+                </div>
+              </div>
+              <div className="bg-white/5 border border-white/10 rounded-lg p-4">
+                <div className="text-xs text-slate-400">Equipment Categories</div>
+                <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-amber-300">
+                  {setupStatus.publicOverview.summary.activeCategories}
+                </div>
+              </div>
+            </div>
+
+            {setupStatus.publicOverview.categoryStock.length > 0 && (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                {setupStatus.publicOverview.categoryStock.map((cat) => {
+                  const avail = Number(cat.available_units || 0);
+                  const total = Number(cat.total_units || 0);
+                  const borrowed = Number(cat.borrowed_units || 0);
+                  return (
+                    <div
+                      key={cat.id}
+                      className="bg-white/5 border border-white/10 rounded-lg p-3.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-indigo-300 bg-indigo-500/15 px-2 py-0.5 rounded">
+                          {cat.code_prefix}
+                        </span>
+                        <span
+                          className={`font-mono text-xs font-semibold tabular-nums ${
+                            avail > 0 ? 'text-emerald-400' : 'text-amber-300'
+                          }`}
+                        >
+                          {avail} avail
+                        </span>
+                      </div>
+                      <div className="mt-2 text-sm font-semibold text-white truncate">{cat.name}</div>
+                      <div className="mt-1 text-[11px] text-slate-400 font-mono tabular-nums">
+                        Stock: {total} · Out: {borrowed}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Quiet Footer */}
       <footer className="bg-[#08080F] border-t border-white/10 py-6 px-5 sm:px-8 text-xs text-slate-400">
