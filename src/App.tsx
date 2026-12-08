@@ -196,15 +196,16 @@ export default function App() {
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
         setAccessToken(null);
         setUser(null);
-        const expired =
-          Boolean(err.data?.expired) ||
-          err.message.toLowerCase().includes('expired') ||
-          !isInitialRestore;
-        if (expired) {
+        const genuinelyExpired = Boolean(err.data?.expired);
+        if (genuinelyExpired || (!isInitialRestore && err.status === 401)) {
           setAuthStatus('expired');
           setSessionNotice(err.message || 'Your session has expired. Please sign in again.');
+        } else if (!isInitialRestore && err.status === 403) {
+          setAuthStatus('expired');
+          setSessionNotice(err.message || 'Your account access changed. Please sign in again.');
         } else {
           setAuthStatus('unauthenticated');
+          setSessionNotice('');
         }
       } else {
         // Network / transient 5xx error: preserve existing user if already authenticated,

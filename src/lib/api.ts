@@ -96,6 +96,14 @@ async function fetchWithRetry(path: string, init: RequestInit): Promise<Response
   throw new ApiError(NETWORK_ERROR_MESSAGE, 0);
 }
 
+function isEmbeddedFrame(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
 export async function apiFetch<T>(
   path: string,
   options: RequestInit & { stepUpToken?: string } = {}
@@ -105,6 +113,7 @@ export async function apiFetch<T>(
     headers.set('Content-Type', 'application/json');
   }
   headers.set('X-Requested-With', 'LubagaITDesk');
+  headers.set('X-App-Embedded', isEmbeddedFrame() ? '1' : '0');
   if (accessToken) {
     headers.set('Authorization', `Bearer ${accessToken}`);
   }
@@ -156,6 +165,7 @@ export async function apiFetch<T>(
 export async function downloadAuthenticatedFile(path: string, fallbackFilename: string): Promise<void> {
   const headers = new Headers({
     'X-Requested-With': 'LubagaITDesk',
+    'X-App-Embedded': isEmbeddedFrame() ? '1' : '0',
   });
   if (accessToken) {
     headers.set('Authorization', `Bearer ${accessToken}`);

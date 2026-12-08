@@ -33,6 +33,7 @@ import {
   hashSessionToken,
   issueStepUpToken,
   logAudit,
+  parseAndVerifySignedSessionToken,
   requireAuth,
   setSessionCookie,
   validatePasswordStrength,
@@ -968,17 +969,50 @@ router.post('/logout', (req, res) => {
     const sessionRow = db
       .prepare('SELECT s.user_id, u.username FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? LIMIT 1')
       .get(tokenHash) as { user_id: number; username: string } | undefined;
-    db.prepare("UPDATE sessions SET revoked_at = datetime('now') WHERE token_hash = ? AND revoked_at IS NULL").run(tokenHash);
-    if (sessionRow && !loggedAudit) {
-      loggedAudit = true;
-      logAudit({
-        userId: sessionRow.user_id,
-        action: 'LOGOUT',
-        entityType: 'user',
-        entityId: sessionRow.user_id,
-        description: `User "${sessionRow.username}" signed out.`,
-        ipAddress: getClientIp(req),
-      });
+    if (sessionRow) {
+      db.prepare("UPDATE sessions SET revoked_at = datetime('now') WHERE token_hash = ? AND revoked_at IS NULL").run(tokenHash);
+      if (!loggedAudit) {
+        loggedAudit = true;
+        logAudit({
+          userId: sessionRow.user_id,
+          action: 'LOGOUT',
+          entityType: 'user',
+          entityId: sessionRow.user_id,
+          description: `User "${sessionRow.username}" signed out.`,
+          ipAddress: getClientIp(req),
+        });
+      }
+    } else {
+      const signed = parseAndVerifySignedSessionToken(token);
+      if (signed) {
+        const userRow = db.prepare('SELECT id, username FROM users WHERE id = ? LIMIT 1').get(signed.uid) as
+          | { id: number; username: string }
+          | undefined;
+        if (userRow) {
+          db.prepare(`
+            INSERT OR IGNORE INTO sessions (token_hash, user_id, ip_address, user_agent, expires_at, revoked_at)
+            VALUES (?, ?, ?, ?, ?, datetime('now'))
+          `).run(
+            tokenHash,
+            userRow.id,
+            getClientIp(req),
+            String(req.headers['user-agent'] || '').slice(0, 250),
+            new Date(signed.exp).toISOString()
+          );
+          db.prepare("UPDATE sessions SET revoked_at = datetime('now') WHERE token_hash = ? AND revoked_at IS NULL").run(tokenHash);
+          if (!loggedAudit) {
+            loggedAudit = true;
+            logAudit({
+              userId: userRow.id,
+              action: 'LOGOUT',
+              entityType: 'user',
+              entityId: userRow.id,
+              description: `User "${userRow.username}" signed out.`,
+              ipAddress: getClientIp(req),
+            });
+          }
+        }
+      }
     }
   }
   if (tokens.length > 0) {

@@ -92,6 +92,15 @@ function isHttpsRequest(req: Request): boolean {
   return process.env.NODE_ENV === 'production' && hostname !== 'localhost' && hostname !== '127.0.0.1';
 }
 
+function isEmbeddedRequest(req: Request): boolean {
+  const embeddedHdr = req.headers['x-app-embedded'];
+  if (embeddedHdr === '1') return true;
+  if (embeddedHdr === '0') return false;
+  const fetchDest = typeof req.headers['sec-fetch-dest'] === 'string' ? req.headers['sec-fetch-dest'].toLowerCase() : '';
+  const fetchSite = typeof req.headers['sec-fetch-site'] === 'string' ? req.headers['sec-fetch-site'].toLowerCase() : '';
+  return fetchDest === 'iframe' || fetchSite === 'cross-site';
+}
+
 export function getSessionCookies(req: Request): string[] {
   const cookieHeader = req.headers.cookie;
   if (!cookieHeader) return [];
@@ -126,6 +135,7 @@ export function getSessionCookie(req: Request): string | null {
 
 export function setSessionCookie(req: Request, res: Response, token: string): void {
   const isHttps = isHttpsRequest(req);
+  const embedded = isEmbeddedRequest(req);
   const maxAgeSec = Math.floor(SESSION_TTL_MS / 1000);
   const expiresUtc = new Date(Date.now() + SESSION_TTL_MS).toUTCString();
   const attrs = [
@@ -136,7 +146,12 @@ export function setSessionCookie(req: Request, res: Response, token: string): vo
     'HttpOnly',
   ];
   if (isHttps) {
-    attrs.push('SameSite=None', 'Secure', 'Partitioned');
+    if (embedded) {
+      attrs.push('SameSite=None', 'Secure', 'Partitioned');
+    } else {
+      // Top-level browser tab or installed PWA: standard first-party cookie never blocked by tracking prevention
+      attrs.push('SameSite=Lax', 'Secure');
+    }
   } else {
     attrs.push('SameSite=Lax');
   }
@@ -153,8 +168,8 @@ export function clearSessionCookie(req: Request, res: Response): void {
     'HttpOnly',
   ];
   if (isHttps) {
+    res.append('Set-Cookie', [...baseAttrs, 'SameSite=Lax', 'Secure'].join('; '));
     res.append('Set-Cookie', [...baseAttrs, 'SameSite=None', 'Secure', 'Partitioned'].join('; '));
-    // Also clear any legacy unpartitioned cookie if present in the browser jar
     res.append('Set-Cookie', [...baseAttrs, 'SameSite=None', 'Secure'].join('; '));
   } else {
     res.append('Set-Cookie', [...baseAttrs, 'SameSite=Lax'].join('; '));
@@ -218,12 +233,101 @@ function isTrustedCookieMutation(req: Request): boolean {
   }
 }
 
-export function createSession(userId: number, ipAddress: string, userAgent: string): { token: string; expiresAt: string } {
-  const rawToken = crypto.randomBytes(32).toString('base64url');
-  const tokenHash = hashSessionToken(rawToken);
-  const expiresDate = new Date(Date.now() + SESSION_TTL_MS);
-  const expiresAt = expiresDate.toISOString();
+let cachedSigningSecret: string | null = null;
 
+function getSessionSigningSecret(): string {
+  if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16) {
+    return process.env.SESSION_SECRET.trim();
+  }
+  if (cachedSigningSecret) {
+    return cachedSigningSecret;
+  }
+  const row = db
+    .prepare("SELECT value FROM app_settings WHERE key = 'session_signing_secret' LIMIT 1")
+    .get() as { value: string } | undefined;
+  if (row && row.value) {
+    cachedSigningSecret = row.value;
+    return cachedSigningSecret;
+  }
+  const generated = crypto.randomBytes(32).toString('hex');
+  db.prepare("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('session_signing_secret', ?)").run(generated);
+  const persisted = db
+    .prepare("SELECT value FROM app_settings WHERE key = 'session_signing_secret' LIMIT 1")
+    .get() as { value: string } | undefined;
+  cachedSigningSecret = persisted?.value || generated;
+  checkpointDatabase(true);
+  return cachedSigningSecret;
+}
+
+function passwordVersion(passwordHash: string): string {
+  return crypto.createHash('sha256').update(passwordHash).digest('hex').slice(0, 12);
+}
+
+interface SignedSessionPayload {
+  jti: string;
+  uid: number;
+  iat: number;
+  exp: number;
+  pv: string;
+}
+
+function signSessionPayload(payload: SignedSessionPayload): string {
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const data = `v1.${encoded}`;
+  const sig = crypto.createHmac('sha256', getSessionSigningSecret()).update(data).digest('base64url');
+  return `${data}.${sig}`;
+}
+
+export function parseAndVerifySignedSessionToken(token: string): SignedSessionPayload | null {
+  const parts = token.split('.');
+  if (parts.length !== 3 || parts[0] !== 'v1') {
+    return null;
+  }
+  const data = `${parts[0]}.${parts[1]}`;
+  const providedSig = parts[2];
+  const expectedSig = crypto.createHmac('sha256', getSessionSigningSecret()).update(data).digest('base64url');
+  const providedBuf = Buffer.from(providedSig, 'utf8');
+  const expectedBuf = Buffer.from(expectedSig, 'utf8');
+  if (providedBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(providedBuf, expectedBuf)) {
+    return null;
+  }
+  try {
+    const json = Buffer.from(parts[1], 'base64url').toString('utf8');
+    const parsed = JSON.parse(json) as Partial<SignedSessionPayload>;
+    if (
+      typeof parsed.uid !== 'number' ||
+      typeof parsed.iat !== 'number' ||
+      typeof parsed.exp !== 'number' ||
+      typeof parsed.pv !== 'string' ||
+      typeof parsed.jti !== 'string'
+    ) {
+      return null;
+    }
+    return parsed as SignedSessionPayload;
+  } catch {
+    return null;
+  }
+}
+
+export function createSession(userId: number, ipAddress: string, userAgent: string): { token: string; expiresAt: string } {
+  const userRow = db.prepare('SELECT password_hash FROM users WHERE id = ? LIMIT 1').get(userId) as
+    | { password_hash: string }
+    | undefined;
+  const nowMs = Date.now();
+  const expMs = nowMs + SESSION_TTL_MS;
+  const expiresAt = new Date(expMs).toISOString();
+
+  const rawToken = userRow
+    ? signSessionPayload({
+        jti: crypto.randomBytes(16).toString('hex'),
+        uid: userId,
+        iat: nowMs,
+        exp: expMs,
+        pv: passwordVersion(userRow.password_hash),
+      })
+    : crypto.randomBytes(32).toString('base64url');
+
+  const tokenHash = hashSessionToken(rawToken);
   db.prepare(`
     INSERT INTO sessions (token_hash, user_id, ip_address, user_agent, expires_at)
     VALUES (?, ?, ?, ?, ?)
@@ -325,20 +429,59 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
 
   for (const candidate of candidateTokens) {
     const candidateHash = hashSessionToken(candidate);
-    const row = findSessionRow(candidateHash);
-    if (!row || row.revoked_at !== null) {
+    let row = findSessionRow(candidateHash);
+    if (row) {
+      if (row.revoked_at !== null) {
+        continue;
+      }
+      const expiresMs = new Date(row.expires_at).getTime();
+      if (!Number.isFinite(expiresMs) || expiresMs <= nowMs) {
+        db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(candidateHash);
+        sawExpired = true;
+        continue;
+      }
+      matchedToken = candidate;
+      matchedTokenHash = candidateHash;
+      matchedRow = row;
+      break;
+    }
+
+    // Fallback: verify signed hybrid token if DB session row is missing (e.g. server restart / instance scale)
+    const signedPayload = parseAndVerifySignedSessionToken(candidate);
+    if (!signedPayload) {
       continue;
     }
-    const expiresMs = new Date(row.expires_at).getTime();
-    if (!Number.isFinite(expiresMs) || expiresMs <= nowMs) {
-      db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(candidateHash);
+    if (signedPayload.exp <= nowMs) {
       sawExpired = true;
       continue;
     }
-    matchedToken = candidate;
-    matchedTokenHash = candidateHash;
-    matchedRow = row;
-    break;
+    const userRow = db
+      .prepare('SELECT id, password_hash, is_active, is_verified, role FROM users WHERE id = ? LIMIT 1')
+      .get(signedPayload.uid) as
+      | { id: number; password_hash: string; is_active: number; is_verified: number; role: 'ADMIN' | 'STAFF' }
+      | undefined;
+    if (!userRow || passwordVersion(userRow.password_hash) !== signedPayload.pv) {
+      continue;
+    }
+
+    // Re-hydrate the session row in SQLite so subsequent lookups and revocations work consistently
+    db.prepare(`
+      INSERT OR IGNORE INTO sessions (token_hash, user_id, ip_address, user_agent, expires_at)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(
+      candidateHash,
+      userRow.id,
+      getClientIp(req),
+      String(req.headers['user-agent'] || '').slice(0, 250),
+      new Date(signedPayload.exp).toISOString()
+    );
+    row = findSessionRow(candidateHash);
+    if (row && row.revoked_at === null) {
+      matchedToken = candidate;
+      matchedTokenHash = candidateHash;
+      matchedRow = row;
+      break;
+    }
   }
 
   if (!matchedRow || !matchedToken || !matchedTokenHash) {

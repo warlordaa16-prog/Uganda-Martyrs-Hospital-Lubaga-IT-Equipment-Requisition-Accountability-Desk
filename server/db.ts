@@ -600,6 +600,7 @@ export function initDatabase(): void {
   for (const [k, v] of Object.entries(settingsDefaults)) {
     insertSetting.run(k, v);
   }
+  insertSetting.run('session_signing_secret', crypto.randomBytes(32).toString('hex'));
 
   // Ensure the default IT Administrator account exists when no ADMIN user is present
   const adminCount = (db.prepare("SELECT COUNT(*) as cnt FROM users WHERE role = 'ADMIN'").get() as { cnt: number }).cnt;
