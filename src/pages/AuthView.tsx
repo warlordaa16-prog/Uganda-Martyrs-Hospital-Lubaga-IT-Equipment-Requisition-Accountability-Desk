@@ -12,8 +12,35 @@ import {
 import React, { useEffect, useState } from 'react';
 import { BiometricPanel } from '../components/BiometricPanel';
 import { OfflineIndicator, PWAInstallButton } from '../components/PWAControls';
-import { ApiError, apiFetch, setAccessToken } from '../lib/api';
+import { ApiError, apiFetch, setAccessToken, setActivePortal } from '../lib/api';
 import type { CategoryStockItem, Department, UserProfile } from '../types';
+
+const REMEMBERED_STAFF_ID_KEY = 'lubaga_remembered_staff_id';
+const REMEMBERED_ADMIN_ID_KEY = 'lubaga_remembered_admin_id';
+
+function readRememberedIdentifier(portal: 'STAFF' | 'ADMIN'): string {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return '';
+    return window.localStorage.getItem(portal === 'ADMIN' ? REMEMBERED_ADMIN_ID_KEY : REMEMBERED_STAFF_ID_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function saveRememberedIdentifier(portal: 'STAFF' | 'ADMIN', identifier: string, remember: boolean): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    const key = portal === 'ADMIN' ? REMEMBERED_ADMIN_ID_KEY : REMEMBERED_STAFF_ID_KEY;
+    const clean = identifier.trim();
+    if (remember && clean) {
+      window.localStorage.setItem(key, clean);
+    } else if (!remember) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
 
 interface SetupStatus {
   initialized: boolean;
@@ -52,9 +79,10 @@ export function AuthView({
   const [portal, setPortal] = useState<PortalType>(initialPortal);
   const [staffMode, setStaffMode] = useState<StaffMode>('signin');
 
-  // Sign-in state
-  const [username, setUsername] = useState('');
+  // Sign-in state (pre-filled with non-secret remembered username/email only)
+  const [username, setUsername] = useState(() => readRememberedIdentifier(initialPortal));
   const [password, setPassword] = useState('');
+  const [rememberAccount, setRememberAccount] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -75,6 +103,7 @@ export function AuthView({
     service_element: '',
     useCustomServiceElement: false,
     email: '',
+    username: '',
     password: '',
     confirm_password: '',
   });
@@ -148,8 +177,10 @@ export function AuthView({
 
   function switchPortal(nextPortal: PortalType) {
     setPortal(nextPortal);
+    setActivePortal(nextPortal);
     setError('');
     setSuccessNotice('');
+    setUsername(readRememberedIdentifier(nextPortal));
     setPassword('');
     setShowPassword(false);
   }
@@ -164,8 +195,10 @@ export function AuthView({
 
   function jumpToStaffPortal(mode: StaffMode) {
     setPortal('STAFF');
+    setActivePortal('STAFF');
     setStaffMode(mode);
     setError('');
+    setUsername(readRememberedIdentifier('STAFF'));
     document.getElementById('portal-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
@@ -183,6 +216,7 @@ export function AuthView({
     }
 
     setSubmitting(true);
+    setActivePortal('STAFF');
     try {
       const payload = {
         first_name: registerForm.first_name.trim(),
@@ -191,6 +225,7 @@ export function AuthView({
         department_id: registerForm.useCustomServiceElement ? undefined : registerForm.department_id,
         service_element: registerForm.useCustomServiceElement ? registerForm.service_element.trim() : undefined,
         email: registerForm.email.trim(),
+        username: registerForm.username.trim() || undefined,
         password: registerForm.password,
       };
       const res = await apiFetch<{
@@ -198,16 +233,16 @@ export function AuthView({
         requiresActivation?: boolean;
         email?: string;
         previewOtp?: string;
+        token?: string;
         user: UserProfile;
       }>('/api/auth/register', {
         method: 'POST',
         body: JSON.stringify(payload),
       });
       const targetEmail = res.email || res.user.email;
-      setUsername(targetEmail);
-      setActivationEmail(targetEmail);
-      setActivationOtp('');
-      setPreviewOtp(res.previewOtp || '');
+      const loginId = res.user.username || targetEmail;
+      saveRememberedIdentifier('STAFF', loginId, true);
+      setUsername(loginId);
       setPassword('');
       setRegisterForm((prev) => ({
         ...prev,
@@ -217,14 +252,26 @@ export function AuthView({
         service_element: '',
         useCustomServiceElement: false,
         email: '',
+        username: '',
         password: '',
         confirm_password: '',
       }));
+      setSetupStatus((prev) => (prev ? { ...prev, initialized: true, totalUsers: prev.totalUsers + 1 } : prev));
+
+      if (!res.requiresActivation && res.token && res.user) {
+        setAccessToken(res.token);
+        setActivePortal(res.user.role === 'ADMIN' ? 'ADMIN' : 'STAFF');
+        onAuthenticated(res.user);
+        return;
+      }
+
+      setActivationEmail(targetEmail);
+      setActivationOtp('');
+      setPreviewOtp(res.previewOtp || '');
       setSuccessNotice(
         `Activation mail and 6-digit OTP sent to ${targetEmail}. Verify your account below before logging into the dashboard.`
       );
       setStaffMode('activate');
-      setSetupStatus((prev) => (prev ? { ...prev, initialized: true, totalUsers: prev.totalUsers + 1 } : prev));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create staff account.');
     } finally {
@@ -307,6 +354,7 @@ export function AuthView({
     setError('');
     setSuccessNotice('');
     setSubmitting(true);
+    setActivePortal(targetPortal);
     try {
       const res = await apiFetch<{ token: string; user: UserProfile }>('/api/auth/login', {
         method: 'POST',
@@ -315,12 +363,16 @@ export function AuthView({
       if (!res.user) {
         throw new Error('Unable to load account profile.');
       }
+      const userPortal: PortalType = res.user.role === 'ADMIN' ? 'ADMIN' : 'STAFF';
+      saveRememberedIdentifier(userPortal, username.trim() || res.user.username || res.user.email, rememberAccount);
       setAccessToken(res.token || null);
+      setActivePortal(userPortal);
       onAuthenticated(res.user);
     } catch (err) {
       if (err instanceof ApiError && err.status === 403 && err.data?.requiresActivation) {
         const emailFromErr = typeof err.data.email === 'string' ? err.data.email : username;
         setPortal('STAFF');
+        setActivePortal('STAFF');
         setActivationEmail(emailFromErr);
         setPreviewOtp('');
         setStaffMode('activate');
@@ -424,6 +476,21 @@ export function AuthView({
               </button>
             </div>
           </div>
+
+          <label className="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={rememberAccount}
+              onChange={(e) => {
+                setRememberAccount(e.target.checked);
+                if (!e.target.checked) {
+                  saveRememberedIdentifier(targetPortal, '', false);
+                }
+              }}
+              className="w-4 h-4 rounded border-slate-300 text-[#2563EB] focus:ring-[#2563EB]"
+            />
+            <span>Remember my email or username on this device</span>
+          </label>
 
           <button
             type="submit"
@@ -819,22 +886,40 @@ export function AuthView({
                           </div>
                         </div>
 
-                        <div>
-                          <label htmlFor="register-email" className="block text-xs font-semibold text-slate-700 mb-1">
-                            Email Address <span className="text-slate-400 font-normal">(for activation OTP &amp; mail)</span>
-                          </label>
-                          <input
-                            id="register-email"
-                            name="email"
-                            type="email"
-                            required
-                            autoComplete="username"
-                            spellCheck={false}
-                            placeholder="name@lubagahospital.org"
-                            value={registerForm.email}
-                            onChange={(e) => setRegisterForm({ ...registerForm, email: e.target.value })}
-                            className="w-full h-10 px-3 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
-                          />
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                          <div>
+                            <label htmlFor="register-email" className="block text-xs font-semibold text-slate-700 mb-1">
+                              Email Address
+                            </label>
+                            <input
+                              id="register-email"
+                              name="email"
+                              type="email"
+                              required
+                              autoComplete="email"
+                              spellCheck={false}
+                              placeholder="name@lubagahospital.org"
+                              value={registerForm.email}
+                              onChange={(e) => setRegisterForm({ ...registerForm, email: e.target.value })}
+                              className="w-full h-10 px-3 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                            />
+                          </div>
+                          <div>
+                            <label htmlFor="register-username" className="block text-xs font-semibold text-slate-700 mb-1">
+                              Username <span className="text-slate-400 font-normal">(optional)</span>
+                            </label>
+                            <input
+                              id="register-username"
+                              name="username"
+                              type="text"
+                              autoComplete="username"
+                              spellCheck={false}
+                              placeholder="Defaults to your email"
+                              value={registerForm.username}
+                              onChange={(e) => setRegisterForm({ ...registerForm, username: e.target.value })}
+                              className="w-full h-10 px-3 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                            />
+                          </div>
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

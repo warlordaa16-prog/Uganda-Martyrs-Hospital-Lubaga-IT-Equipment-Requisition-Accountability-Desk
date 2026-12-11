@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import React, { useCallback, useEffect, useState } from 'react';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
-import { ApiError, apiFetch, onUnauthorizedSession, setAccessToken } from './lib/api';
+import { ApiError, apiFetch, onUnauthorizedSession, setAccessToken, setActivePortal } from './lib/api';
 import { AdminWorkspace, type AdminSection } from './pages/AdminWorkspace';
 import { AuthView, ForcePasswordChangeView } from './pages/AuthView';
 import { StaffWorkspace, type StaffSection } from './pages/StaffWorkspace';
@@ -83,21 +83,25 @@ const STAFF_SECTION_IDS = new Set<string>(STAFF_NAV.map((i) => i.id));
 
 function getUrlRouteState(): {
   wantsAdminPortal: boolean;
+  wantsStaffPortal: boolean;
   adminSection: AdminSection;
   staffSection: StaffSection;
 } {
   if (typeof window === 'undefined') {
-    return { wantsAdminPortal: false, adminSection: 'dashboard', staffSection: 'dashboard' };
+    return { wantsAdminPortal: false, wantsStaffPortal: false, adminSection: 'dashboard', staffSection: 'dashboard' };
   }
   const path = window.location.pathname.toLowerCase();
   const rawHash = window.location.hash.replace(/^#/, '');
   const hashParams = new URLSearchParams(rawHash);
-  const hashPortal = (hashParams.get('portal') || '').toUpperCase();
-  const sec = hashParams.get('sec') || '';
+  const queryParams = new URLSearchParams(window.location.search);
+  const hashPortal = (hashParams.get('portal') || queryParams.get('portal') || '').toUpperCase();
+  const sec = hashParams.get('sec') || queryParams.get('sec') || '';
   const wantsAdminPortal = path.startsWith('/admin') || hashPortal === 'ADMIN';
+  const wantsStaffPortal = !wantsAdminPortal && hashPortal === 'STAFF';
 
   return {
     wantsAdminPortal,
+    wantsStaffPortal,
     adminSection: ADMIN_SECTION_IDS.has(sec) ? (sec as AdminSection) : 'dashboard',
     staffSection: STAFF_SECTION_IDS.has(sec) ? (sec as StaffSection) : 'dashboard',
   };
@@ -180,6 +184,12 @@ export default function App() {
       setAuthStatus('initializing');
       setConnectionErrorMsg('');
     }
+    const routeState = getUrlRouteState();
+    if (routeState.wantsAdminPortal) {
+      setActivePortal('ADMIN');
+    } else if (routeState.wantsStaffPortal) {
+      setActivePortal('STAFF');
+    }
     try {
       const res = await apiFetch<{ user: UserProfile }>('/api/auth/me');
       if (!res?.user) {
@@ -188,10 +198,16 @@ export default function App() {
         setAuthStatus('unauthenticated');
         return;
       }
+      const userPortal = res.user.role === 'ADMIN' ? 'ADMIN' : 'STAFF';
+      setActivePortal(userPortal);
       setUser(res.user);
       setAuthStatus('authenticated');
       setSessionNotice('');
       setConnectionErrorMsg('');
+      if (isInitialRestore && !routeState.wantsAdminPortal && !routeState.wantsStaffPortal) {
+        setWantsAdminRoute(userPortal === 'ADMIN');
+        updateUrlHash(userPortal, userPortal === 'ADMIN' ? routeState.adminSection : routeState.staffSection);
+      }
     } catch (err) {
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
         setAccessToken(null);
@@ -266,24 +282,30 @@ export default function App() {
   }, []);
 
   async function handleLogout() {
+    const loggedOutPortal = user?.role === 'ADMIN' ? 'ADMIN' : wantsAdminRoute ? 'ADMIN' : 'STAFF';
     try {
-      await apiFetch('/api/auth/logout', { method: 'POST' });
+      await apiFetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { 'X-App-Portal': loggedOutPortal },
+      });
     } catch {
       // Clear local session regardless
     }
     setAccessToken(null);
+    setActivePortal(loggedOutPortal);
     setUser(null);
     setAuthStatus('unauthenticated');
     setSessionNotice('');
-    setWantsAdminRoute(false);
+    setWantsAdminRoute(loggedOutPortal === 'ADMIN');
     setAdminSection('dashboard');
     setStaffSection('dashboard');
     if (typeof window !== 'undefined') {
-      window.history.replaceState(null, '', '/');
+      window.history.replaceState(null, '', `/#portal=${loggedOutPortal}`);
     }
   }
 
   function handleReturnToAuthorizedPortal() {
+    setActivePortal('STAFF');
     setWantsAdminRoute(false);
     setStaffSection('dashboard');
     if (typeof window !== 'undefined') {
@@ -359,6 +381,8 @@ export default function App() {
           sessionNotice={authStatus === 'expired' ? sessionNotice : ''}
           onAuthenticated={(u) => {
             const currentRoute = getUrlRouteState();
+            const userPortal = u.role === 'ADMIN' ? 'ADMIN' : 'STAFF';
+            setActivePortal(userPortal);
             setUser(u);
             setAuthStatus('authenticated');
             setSessionNotice('');
@@ -498,7 +522,18 @@ export default function App() {
         })}
       </nav>
 
-      <div className="p-3 border-t border-white/10 pb-safe">
+      <div className="p-3 border-t border-white/10 pb-safe space-y-1">
+        {isAdmin && (
+          <a
+            href="/#portal=STAFF"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full min-h-[44px] lg:min-h-0 flex items-center gap-2.5 px-3 py-2.5 lg:py-2 text-sm lg:text-xs font-medium text-indigo-200 hover:bg-white/10 hover:text-white rounded-md transition-colors"
+          >
+            <Users className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Open Staff Portal</span>
+          </a>
+        )}
         <button
           type="button"
           onClick={() => void handleLogout()}

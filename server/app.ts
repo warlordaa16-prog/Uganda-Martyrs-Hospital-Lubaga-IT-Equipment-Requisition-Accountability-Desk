@@ -49,7 +49,7 @@ export function createApiApp(): express.Express {
     if (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE') {
       res.on('finish', () => {
         if (res.statusCode < 500) {
-          checkpointDatabase(false);
+          checkpointDatabase(true);
         }
       });
     }

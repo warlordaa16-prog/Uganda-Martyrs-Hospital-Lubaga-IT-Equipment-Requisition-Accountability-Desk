@@ -61,7 +61,7 @@ db.pragma('foreign_keys = ON');
 try {
   db.pragma('journal_mode = WAL');
   db.pragma('synchronous = FULL');
-  db.pragma('wal_autocheckpoint = 50');
+  db.pragma('wal_autocheckpoint = 1');
 } catch {
   // Fallback when filesystem does not support WAL sidecar files
 }

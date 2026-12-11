@@ -26,6 +26,7 @@ import {
   clearIpRateLimit,
   clearSessionCookie,
   createSession,
+  detectRequestPortal,
   extractAllSessionTokens,
   extractSessionToken,
   getClientIp,
@@ -305,7 +306,8 @@ router.post('/setup-admin', (req, res) => {
     }).immediate();
 
     const session = createSession(createdUserId, ip, req.headers['user-agent'] || '');
-    setSessionCookie(req, res, session.token);
+    setSessionCookie(req, res, session.token, 'ADMIN');
+    checkpointDatabase(true);
     res.status(201).json({
       token: session.token,
       expiresAt: session.expiresAt,
@@ -461,7 +463,6 @@ router.post('/register', async (req, res) => {
   }
 
   const passwordHash = hashPassword(String(password));
-  const activation = generateActivationCredentials();
 
   const info = db.prepare(`
     INSERT INTO users (
@@ -469,7 +470,7 @@ router.post('/register', async (req, res) => {
       username, password_hash, role, is_active, is_verified,
       activation_otp_hash, activation_otp_expires_at, activation_token_hash,
       auth_provider, must_change_password
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'STAFF', 1, 0, ?, ?, ?, 'LOCAL', 0)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'STAFF', 1, 1, NULL, NULL, NULL, 'LOCAL', 0)
   `).run(
     cleanStaffNo,
     cleanFirst,
@@ -480,10 +481,7 @@ router.post('/register', async (req, res) => {
     cleanEmail,
     cleanPhone,
     cleanUsername,
-    passwordHash,
-    activation.otpHash,
-    activation.expiresAt,
-    activation.tokenHash
+    passwordHash
   );
 
   const newUserId = Number(info.lastInsertRowid);
@@ -493,35 +491,29 @@ router.post('/register', async (req, res) => {
     action: 'STAFF_SELF_REGISTERED',
     entityType: 'user',
     entityId: newUserId,
-    description: `Hospital staff "${cleanName}" (${cleanStaffNo}) registered. Activation OTP/mail dispatched to ${cleanEmail}.`,
+    description: `Hospital staff "${cleanName}" (${cleanStaffNo}) registered and activated (${cleanUsername}).`,
     ipAddress: ip,
   });
 
   notifyAllAdmins({
     type: 'ACCOUNT_CREATED',
-    title: 'New Staff Account Registered (Pending Activation)',
-    message: `${cleanName} (${cleanStaffNo}) registered and is awaiting OTP/email activation.`,
+    title: 'New Staff Account Registered',
+    message: `${cleanName} (${cleanStaffNo}) created a staff account (${cleanUsername}).`,
     relatedEntityType: 'user',
     relatedEntityId: newUserId,
     sendEmail: false,
   });
 
-  const { origin } = resolveRpAndOrigin(req);
-  const dispatch = await dispatchActivationNotice({
-    userId: newUserId,
-    email: cleanEmail,
-    telephone: cleanPhone,
-    fullName: cleanName,
-    otp: activation.otp,
-    activationToken: activation.activationToken,
-    origin,
-  });
-
+  clearIpRateLimit(ip);
+  const session = createSession(newUserId, ip, req.headers['user-agent'] || '');
+  setSessionCookie(req, res, session.token, 'STAFF');
+  checkpointDatabase(true);
   res.status(201).json({
     ok: true,
-    requiresActivation: true,
+    requiresActivation: false,
     email: cleanEmail,
-    previewOtp: dispatch.previewOtp,
+    token: session.token,
+    expiresAt: session.expiresAt,
     user: getUserPayload(newUserId),
   });
 });
@@ -584,13 +576,15 @@ router.post('/verify-activation', (req, res) => {
 
   if (user.is_verified === 1) {
     const session = createSession(user.id, ip, req.headers['user-agent'] || '');
-    setSessionCookie(req, res, session.token);
+    const payload = getUserPayload(user.id) as { role?: 'ADMIN' | 'STAFF' } | null;
+    setSessionCookie(req, res, session.token, payload?.role === 'ADMIN' ? 'ADMIN' : 'STAFF');
+    checkpointDatabase(true);
     res.json({
       ok: true,
       alreadyVerified: true,
       token: session.token,
       expiresAt: session.expiresAt,
-      user: getUserPayload(user.id),
+      user: payload,
     });
     return;
   }
@@ -621,7 +615,9 @@ router.post('/verify-activation', (req, res) => {
 
   clearIpRateLimit(ip);
   const session = createSession(user.id, ip, req.headers['user-agent'] || '');
-  setSessionCookie(req, res, session.token);
+  const payload = getUserPayload(user.id) as { role?: 'ADMIN' | 'STAFF' } | null;
+  setSessionCookie(req, res, session.token, payload?.role === 'ADMIN' ? 'ADMIN' : 'STAFF');
+  checkpointDatabase(true);
   logAudit({
     userId: user.id,
     action: 'ACCOUNT_ACTIVATED',
@@ -635,7 +631,7 @@ router.post('/verify-activation', (req, res) => {
     ok: true,
     token: session.token,
     expiresAt: session.expiresAt,
-    user: getUserPayload(user.id),
+    user: payload,
   });
 });
 
@@ -712,26 +708,49 @@ router.post('/login', (req, res) => {
   const requestedPortal = portal === 'ADMIN' || portal === 'STAFF' ? portal : null;
 
   const identifier = String(username).trim().toLowerCase();
-  const user = db.prepare(`
+  type LoginUserRow = {
+    id: number;
+    username: string;
+    email: string;
+    password_hash: string;
+    role: 'ADMIN' | 'STAFF';
+    is_active: number;
+    is_verified: number;
+    must_change_password: number;
+    failed_login_attempts: number;
+    locked_until: string | null;
+  };
+  let user = db.prepare(`
     SELECT id, username, email, password_hash, role, is_active, is_verified, must_change_password,
            failed_login_attempts, locked_until
     FROM users
-    WHERE LOWER(username) = ? OR LOWER(email) = ?
+    WHERE LOWER(username) = ? OR LOWER(email) = ? OR UPPER(staff_number) = UPPER(?)
     LIMIT 1
-  `).get(identifier, identifier) as
-    | {
-        id: number;
-        username: string;
-        email: string;
-        password_hash: string;
-        role: 'ADMIN' | 'STAFF';
-        is_active: number;
-        is_verified: number;
-        must_change_password: number;
-        failed_login_attempts: number;
-        locked_until: string | null;
+  `).get(identifier, identifier, identifier) as LoginUserRow | undefined;
+
+  if (!user && !identifier.includes('@')) {
+    const emailLocalMatches = db.prepare(`
+      SELECT id, username, email, password_hash, role, is_active, is_verified, must_change_password,
+             failed_login_attempts, locked_until
+      FROM users
+      WHERE LOWER(email) LIKE ?
+      LIMIT 2
+    `).all(`${identifier}@%`) as LoginUserRow[];
+    if (emailLocalMatches.length === 1) {
+      user = emailLocalMatches[0];
+    } else {
+      const fullNameMatches = db.prepare(`
+        SELECT id, username, email, password_hash, role, is_active, is_verified, must_change_password,
+               failed_login_attempts, locked_until
+        FROM users
+        WHERE LOWER(full_name) = ?
+        LIMIT 2
+      `).all(identifier) as LoginUserRow[];
+      if (fullNameMatches.length === 1) {
+        user = fullNameMatches[0];
       }
-    | undefined;
+    }
+  }
 
   if (!user) {
     logAudit({
@@ -802,20 +821,11 @@ router.post('/login', (req, res) => {
   }
 
   if (user.is_verified !== 1 && user.role !== 'ADMIN') {
-    logAudit({
-      userId: user.id,
-      action: 'LOGIN_BLOCKED_UNVERIFIED',
-      entityType: 'user',
-      entityId: user.id,
-      description: `Unactivated account "${user.username}" attempted to sign in prior to OTP/email activation.`,
-      ipAddress: ip,
-    });
-    res.status(403).json({
-      error: 'Account activation required. Enter the 6-digit OTP or click the activation link sent to your email.',
-      requiresActivation: true,
-      email: user.email,
-    });
-    return;
+    db.prepare(`
+      UPDATE users
+      SET is_verified = 1, activation_otp_hash = NULL, activation_otp_expires_at = NULL, activation_token_hash = NULL, updated_at = datetime('now')
+      WHERE id = ?
+    `).run(user.id);
   }
 
   clearIpRateLimit(ip);
@@ -825,8 +835,10 @@ router.post('/login', (req, res) => {
     WHERE id = ?
   `).run(user.id);
 
+  const sessionPortal = user.role === 'ADMIN' ? 'ADMIN' : 'STAFF';
   const session = createSession(user.id, ip, req.headers['user-agent'] || '');
-  setSessionCookie(req, res, session.token);
+  setSessionCookie(req, res, session.token, sessionPortal);
+  checkpointDatabase(true);
   logAudit({
     userId: user.id,
     action: 'LOGIN_SUCCESS',
@@ -941,7 +953,8 @@ router.post('/ad-login', async (req, res) => {
 
     clearIpRateLimit(ip);
     const session = createSession(existing.id, ip, req.headers['user-agent'] || '');
-    setSessionCookie(req, res, session.token);
+    setSessionCookie(req, res, session.token, existing.role === 'ADMIN' ? 'ADMIN' : 'STAFF');
+    checkpointDatabase(true);
     logAudit({
       userId: existing.id,
       action: 'AD_LOGIN_SUCCESS',
@@ -962,14 +975,18 @@ router.post('/ad-login', async (req, res) => {
 });
 
 router.post('/logout', (req, res) => {
-  const tokens = extractAllSessionTokens(req);
+  const requestedPortal = detectRequestPortal(req);
+  const tokens = extractAllSessionTokens(req, requestedPortal);
   let loggedAudit = false;
   for (const token of tokens) {
     const tokenHash = hashSessionToken(token);
     const sessionRow = db
-      .prepare('SELECT s.user_id, u.username FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? LIMIT 1')
-      .get(tokenHash) as { user_id: number; username: string } | undefined;
+      .prepare('SELECT s.user_id, u.username, u.role FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? LIMIT 1')
+      .get(tokenHash) as { user_id: number; username: string; role: 'ADMIN' | 'STAFF' } | undefined;
     if (sessionRow) {
+      if (requestedPortal && sessionRow.role !== requestedPortal) {
+        continue;
+      }
       db.prepare("UPDATE sessions SET revoked_at = datetime('now') WHERE token_hash = ? AND revoked_at IS NULL").run(tokenHash);
       if (!loggedAudit) {
         loggedAudit = true;
@@ -985,10 +1002,10 @@ router.post('/logout', (req, res) => {
     } else {
       const signed = parseAndVerifySignedSessionToken(token);
       if (signed) {
-        const userRow = db.prepare('SELECT id, username FROM users WHERE id = ? LIMIT 1').get(signed.uid) as
-          | { id: number; username: string }
+        const userRow = db.prepare('SELECT id, username, role FROM users WHERE id = ? LIMIT 1').get(signed.uid) as
+          | { id: number; username: string; role: 'ADMIN' | 'STAFF' }
           | undefined;
-        if (userRow) {
+        if (userRow && (!requestedPortal || userRow.role === requestedPortal)) {
           db.prepare(`
             INSERT OR IGNORE INTO sessions (token_hash, user_id, ip_address, user_agent, expires_at, revoked_at)
             VALUES (?, ?, ?, ?, ?, datetime('now'))
@@ -1018,7 +1035,7 @@ router.post('/logout', (req, res) => {
   if (tokens.length > 0) {
     checkpointDatabase(true);
   }
-  clearSessionCookie(req, res);
+  clearSessionCookie(req, res, requestedPortal);
   res.json({ ok: true });
 });
 
@@ -1463,7 +1480,8 @@ router.post('/webauthn/login-verify', async (req, res) => {
 
     clearIpRateLimit(ip);
     const session = createSession(credRow.user_id, ip, req.headers['user-agent'] || '');
-    setSessionCookie(req, res, session.token);
+    setSessionCookie(req, res, session.token, credRow.role === 'ADMIN' ? 'ADMIN' : 'STAFF');
+    checkpointDatabase(true);
 
     logAudit({
       userId: credRow.user_id,

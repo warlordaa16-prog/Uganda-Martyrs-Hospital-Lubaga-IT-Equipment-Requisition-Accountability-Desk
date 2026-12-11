@@ -9,7 +9,10 @@ try {
   // Ignore storage access errors in restricted contexts
 }
 
+export type PortalScope = 'ADMIN' | 'STAFF';
+
 let accessToken: string | null = null;
+let activePortal: PortalScope | null = null;
 type UnauthorizedListener = (message: string) => void;
 const unauthorizedListeners = new Set<UnauthorizedListener>();
 
@@ -32,6 +35,27 @@ export function onUnauthorizedSession(listener: UnauthorizedListener): () => voi
   return () => {
     unauthorizedListeners.delete(listener);
   };
+}
+
+export function setActivePortal(portal: PortalScope | null): void {
+  activePortal = portal;
+}
+
+export function getActivePortal(): PortalScope | null {
+  return activePortal;
+}
+
+function resolveEffectivePortal(): PortalScope | null {
+  if (activePortal) return activePortal;
+  if (typeof window === 'undefined') return null;
+  const path = window.location.pathname.toLowerCase();
+  if (path.startsWith('/admin')) return 'ADMIN';
+  const rawHash = window.location.hash.replace(/^#/, '');
+  const hashPortal = (new URLSearchParams(rawHash).get('portal') || '').toUpperCase();
+  if (hashPortal === 'ADMIN' || hashPortal === 'STAFF') return hashPortal;
+  const queryPortal = (new URLSearchParams(window.location.search).get('portal') || '').toUpperCase();
+  if (queryPortal === 'ADMIN' || queryPortal === 'STAFF') return queryPortal;
+  return null;
 }
 
 export function setAccessToken(token: string | null): void {
@@ -114,6 +138,12 @@ export async function apiFetch<T>(
   }
   headers.set('X-Requested-With', 'LubagaITDesk');
   headers.set('X-App-Embedded', isEmbeddedFrame() ? '1' : '0');
+  if (!headers.has('X-App-Portal')) {
+    const portal = resolveEffectivePortal();
+    if (portal) {
+      headers.set('X-App-Portal', portal);
+    }
+  }
   if (accessToken) {
     headers.set('Authorization', `Bearer ${accessToken}`);
   }
@@ -167,6 +197,10 @@ export async function downloadAuthenticatedFile(path: string, fallbackFilename: 
     'X-Requested-With': 'LubagaITDesk',
     'X-App-Embedded': isEmbeddedFrame() ? '1' : '0',
   });
+  const portal = resolveEffectivePortal();
+  if (portal) {
+    headers.set('X-App-Portal', portal);
+  }
   if (accessToken) {
     headers.set('Authorization', `Bearer ${accessToken}`);
   }
