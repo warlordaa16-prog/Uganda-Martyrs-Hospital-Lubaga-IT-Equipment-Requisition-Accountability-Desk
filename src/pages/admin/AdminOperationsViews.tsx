@@ -2323,6 +2323,7 @@ export function AdminAuditLogsView() {
 export function AdminSettingsView() {
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [smtpConfigured, setSmtpConfigured] = useState(false);
+  const [emailProvider, setEmailProvider] = useState<string | null>(null);
   const [smsConfigured, setSmsConfigured] = useState(false);
   const [adEnabled, setAdEnabled] = useState(false);
   const [failedEmails, setFailedEmails] = useState<Array<Record<string, unknown>>>([]);
@@ -2339,6 +2340,7 @@ export function AdminSettingsView() {
       const res = await apiFetch<{
         settings: Record<string, string>;
         smtpConfigured: boolean;
+        emailProvider?: string | null;
         smsConfigured?: boolean;
         adEnabled?: boolean;
         failedEmails: Array<Record<string, unknown>>;
@@ -2346,6 +2348,7 @@ export function AdminSettingsView() {
       }>('/api/admin/settings');
       setSettings(res.settings);
       setSmtpConfigured(res.smtpConfigured);
+      setEmailProvider(res.emailProvider || null);
       setSmsConfigured(Boolean(res.smsConfigured));
       setAdEnabled(Boolean(res.adEnabled));
       setFailedEmails(res.failedEmails);
@@ -2642,7 +2645,7 @@ export function AdminSettingsView() {
           <div className="flex flex-wrap gap-2">
             <StatusTag
               status={smtpConfigured ? 'AVAILABLE' : 'PENDING'}
-              customLabel={smtpConfigured ? 'SMTP Configured' : 'SMTP Simulated (Env Unset)'}
+              customLabel={smtpConfigured ? `Email Ready (${emailProvider || 'SMTP'})` : 'Email Gateway Unset (Env)'}
             />
             <StatusTag
               status={smsConfigured ? 'AVAILABLE' : 'PENDING'}

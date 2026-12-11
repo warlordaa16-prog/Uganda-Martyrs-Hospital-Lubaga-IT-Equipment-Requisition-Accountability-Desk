@@ -1,15 +1,63 @@
 import nodemailer from 'nodemailer';
 import { db, getSetting } from './db.ts';
 
-export function isSmtpConfigured(): boolean {
+export type EmailProviderKind = 'SMTP' | 'GMAIL_SMTP' | 'RESEND' | 'SENDGRID' | 'BREVO';
+
+function getSmtpCredentials(): {
+  host: string;
+  port: number;
+  secure: boolean;
+  user: string;
+  pass: string;
+  isGmailFallback: boolean;
+} | null {
   const host = process.env.SMTP_HOST?.trim() || '';
   const user = process.env.SMTP_USER?.trim() || '';
   const pass = process.env.SMTP_PASS?.trim() || '';
-  if (!host || !user || !pass) return false;
-  if (host.startsWith('.') || host.endsWith('.') || !host.includes('.') || /\s/.test(host)) {
-    return false;
+
+  if (host && user && pass && !host.startsWith('.') && !host.endsWith('.') && host.includes('.') && !/\s/.test(host)) {
+    const port = Number(process.env.SMTP_PORT || '587');
+    return {
+      host,
+      port,
+      secure: process.env.SMTP_SECURE === 'true' || port === 465,
+      user,
+      pass,
+      isGmailFallback: false,
+    };
   }
-  return true;
+
+  const gmailUser = process.env.GMAIL_USER?.trim() || (user.toLowerCase().endsWith('@gmail.com') || user.toLowerCase().endsWith('@googlemail.com') ? user : '');
+  const gmailPass = process.env.GMAIL_APP_PASSWORD?.trim() || (gmailUser === user ? pass : '');
+  if (gmailUser && gmailPass) {
+    return {
+      host: 'smtp.gmail.com',
+      port: 465,
+      secure: true,
+      user: gmailUser,
+      pass: gmailPass.replace(/\s+/g, ''),
+      isGmailFallback: true,
+    };
+  }
+
+  return null;
+}
+
+export function isSmtpConfigured(): boolean {
+  return Boolean(getSmtpCredentials());
+}
+
+export function getConfiguredEmailProvider(): EmailProviderKind | null {
+  const smtp = getSmtpCredentials();
+  if (smtp) return smtp.isGmailFallback ? 'GMAIL_SMTP' : 'SMTP';
+  if (process.env.RESEND_API_KEY?.trim()) return 'RESEND';
+  if (process.env.SENDGRID_API_KEY?.trim()) return 'SENDGRID';
+  if (process.env.BREVO_API_KEY?.trim()) return 'BREVO';
+  return null;
+}
+
+export function isEmailConfigured(): boolean {
+  return Boolean(getConfiguredEmailProvider());
 }
 
 export function isSmsConfigured(): boolean {
@@ -24,19 +72,165 @@ export function isSmsConfigured(): boolean {
 }
 
 function getSmtpTransporter() {
-  if (!isSmtpConfigured()) {
+  const creds = getSmtpCredentials();
+  if (!creds) {
     return null;
   }
-  const host = process.env.SMTP_HOST!.trim();
-  const port = Number(process.env.SMTP_PORT || '587');
-  const user = process.env.SMTP_USER!.trim();
-  const pass = process.env.SMTP_PASS!.trim();
   return nodemailer.createTransport({
-    host,
-    port,
-    secure: process.env.SMTP_SECURE === 'true' || port === 465,
-    auth: { user, pass },
+    host: creds.host,
+    port: creds.port,
+    secure: creds.secure,
+    auth: { user: creds.user, pass: creds.pass },
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
   });
+}
+
+function resolveFromAddress(smtpCreds: ReturnType<typeof getSmtpCredentials>): string {
+  const explicit = process.env.EMAIL_FROM?.trim() || process.env.SMTP_FROM?.trim();
+  if (explicit) return explicit;
+  if (smtpCreds?.isGmailFallback) {
+    return `Lubaga Hospital IT Desk <${smtpCreds.user}>`;
+  }
+  return 'Lubaga Hospital IT Desk <it-desk@lubagahospital.org>';
+}
+
+function parseFromNameAndEmail(fromStr: string): { name: string; email: string } {
+  const match = fromStr.match(/^(.*?)\s*<([^>]+)>$/);
+  if (match) {
+    return {
+      name: match[1].replace(/^["']|["']$/g, '').trim() || 'Lubaga Hospital IT Desk',
+      email: match[2].trim(),
+    };
+  }
+  return {
+    name: 'Lubaga Hospital IT Desk',
+    email: fromStr.trim(),
+  };
+}
+
+async function sendEmailViaConfiguredGateway(params: {
+  toEmail: string;
+  subject: string;
+  text: string;
+  html: string;
+}): Promise<{ sent: boolean; status: 'SENT' | 'FAILED' | 'QUEUED_NO_GATEWAY'; error?: string }> {
+  const smtpCreds = getSmtpCredentials();
+  const fromAddress = resolveFromAddress(smtpCreds);
+
+  if (smtpCreds) {
+    const transporter = getSmtpTransporter();
+    if (transporter) {
+      try {
+        await transporter.sendMail({
+          from: fromAddress,
+          to: params.toEmail,
+          subject: params.subject,
+          text: params.text,
+          html: params.html,
+        });
+        return { sent: true, status: 'SENT' };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'SMTP delivery failed';
+        return { sent: false, status: 'FAILED', error: msg };
+      }
+    }
+  }
+
+  const resendKey = process.env.RESEND_API_KEY?.trim();
+  if (resendKey) {
+    try {
+      const resp = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: process.env.EMAIL_FROM?.trim() || process.env.SMTP_FROM?.trim() || 'Lubaga Hospital IT Desk <onboarding@resend.dev>',
+          to: [params.toEmail],
+          subject: params.subject,
+          text: params.text,
+          html: params.html,
+        }),
+      });
+      if (!resp.ok) {
+        const errBody = await resp.text().catch(() => '');
+        throw new Error(`Resend HTTP ${resp.status}${errBody ? `: ${errBody.slice(0, 200)}` : ''}`);
+      }
+      return { sent: true, status: 'SENT' };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Resend delivery failed';
+      return { sent: false, status: 'FAILED', error: msg };
+    }
+  }
+
+  const sendgridKey = process.env.SENDGRID_API_KEY?.trim();
+  if (sendgridKey) {
+    try {
+      const parsedFrom = parseFromNameAndEmail(fromAddress);
+      const resp = await fetch('https://api.sendgrid.com/v3/mail/send', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${sendgridKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          personalizations: [{ to: [{ email: params.toEmail }] }],
+          from: { email: parsedFrom.email, name: parsedFrom.name },
+          subject: params.subject,
+          content: [
+            { type: 'text/plain', value: params.text },
+            { type: 'text/html', value: params.html },
+          ],
+        }),
+      });
+      if (!resp.ok) {
+        const errBody = await resp.text().catch(() => '');
+        throw new Error(`SendGrid HTTP ${resp.status}${errBody ? `: ${errBody.slice(0, 200)}` : ''}`);
+      }
+      return { sent: true, status: 'SENT' };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'SendGrid delivery failed';
+      return { sent: false, status: 'FAILED', error: msg };
+    }
+  }
+
+  const brevoKey = process.env.BREVO_API_KEY?.trim();
+  if (brevoKey) {
+    try {
+      const parsedFrom = parseFromNameAndEmail(fromAddress);
+      const resp = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': brevoKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          sender: { name: parsedFrom.name, email: parsedFrom.email },
+          to: [{ email: params.toEmail }],
+          subject: params.subject,
+          textContent: params.text,
+          htmlContent: params.html,
+        }),
+      });
+      if (!resp.ok) {
+        const errBody = await resp.text().catch(() => '');
+        throw new Error(`Brevo HTTP ${resp.status}${errBody ? `: ${errBody.slice(0, 200)}` : ''}`);
+      }
+      return { sent: true, status: 'SENT' };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Brevo delivery failed';
+      return { sent: false, status: 'FAILED', error: msg };
+    }
+  }
+
+  return {
+    sent: false,
+    status: 'QUEUED_NO_GATEWAY',
+    error: 'No email gateway configured on the server.',
+  };
 }
 
 function escapeHtml(value: string): string {
@@ -124,6 +318,7 @@ export async function dispatchDirectEmail(params: {
   recipientName: string;
   subject: string;
   body: string;
+  htmlBody?: string;
   relatedEntityType?: string;
   relatedEntityId?: number | null;
 }): Promise<{ sent: boolean; status: string; error?: string }> {
@@ -132,8 +327,8 @@ export async function dispatchDirectEmail(params: {
     return { sent: false, status: 'NOT_APPLICABLE' };
   }
 
-  const transporter = getSmtpTransporter();
-  const initialStatus = transporter ? 'PENDING' : 'QUEUED_NO_GATEWAY';
+  const emailReady = isEmailConfigured();
+  const initialStatus = emailReady ? 'PENDING' : 'QUEUED_NO_GATEWAY';
 
   const info = db
     .prepare(`
@@ -144,26 +339,25 @@ export async function dispatchDirectEmail(params: {
 
   const dispatchId = Number(info.lastInsertRowid);
 
-  if (!transporter) {
-    return { sent: false, status: 'QUEUED_NO_GATEWAY' };
+  if (!emailReady) {
+    return { sent: false, status: 'QUEUED_NO_GATEWAY', error: 'No email gateway configured on the server.' };
   }
 
-  try {
-    const from = process.env.SMTP_FROM || 'Lubaga Hospital IT Desk <it-desk@lubagahospital.org>';
-    await transporter.sendMail({
-      from,
-      to: cleanEmail,
-      subject: `[Lubaga IT Desk] ${params.subject}`,
-      text: `${params.subject}\n\n${params.body}\n\nUganda Martyrs' Hospital Lubaga - IT Department`,
-      html: buildNotificationEmailHtml(params.subject, params.body, params.recipientName),
-    });
-    db.prepare("UPDATE outbound_dispatches SET status = 'SENT' WHERE id = ?").run(dispatchId);
+  const sendResult = await sendEmailViaConfiguredGateway({
+    toEmail: cleanEmail,
+    subject: `[Lubaga IT Desk] ${params.subject}`,
+    text: `${params.subject}\n\n${params.body}\n\nUganda Martyrs' Hospital Lubaga - IT Department`,
+    html: params.htmlBody || buildNotificationEmailHtml(params.subject, params.body, params.recipientName),
+  });
+
+  if (sendResult.sent) {
+    db.prepare("UPDATE outbound_dispatches SET status = 'SENT', error = '' WHERE id = ?").run(dispatchId);
     return { sent: true, status: 'SENT' };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : 'SMTP delivery failed';
-    db.prepare("UPDATE outbound_dispatches SET status = 'FAILED', error = ? WHERE id = ?").run(msg.slice(0, 500), dispatchId);
-    return { sent: false, status: 'FAILED', error: msg };
   }
+
+  const msg = sendResult.error || 'Email delivery failed';
+  db.prepare("UPDATE outbound_dispatches SET status = 'FAILED', error = ? WHERE id = ?").run(msg.slice(0, 500), dispatchId);
+  return { sent: false, status: 'FAILED', error: msg };
 }
 
 export async function createNotification(params: {
@@ -176,8 +370,8 @@ export async function createNotification(params: {
   sendEmail?: boolean;
   sendSms?: boolean;
 }): Promise<number> {
-  const transporter = params.sendEmail ? getSmtpTransporter() : null;
-  const initialEmailStatus = params.sendEmail ? (transporter ? 'PENDING' : 'NOT_APPLICABLE') : 'NOT_APPLICABLE';
+  const emailGatewayReady = Boolean(params.sendEmail && isEmailConfigured());
+  const initialEmailStatus = params.sendEmail ? (emailGatewayReady ? 'PENDING' : 'NOT_APPLICABLE') : 'NOT_APPLICABLE';
   const smsGatewayReady = Boolean(params.sendSms && isSmsConfigured());
   const initialSmsStatus = params.sendSms ? (smsGatewayReady ? 'PENDING' : 'NOT_APPLICABLE') : 'NOT_APPLICABLE';
 
@@ -202,7 +396,7 @@ export async function createNotification(params: {
       | { email: string; telephone: string; full_name: string }
       | undefined;
 
-    if (recipient?.email && params.sendEmail && transporter) {
+    if (recipient?.email && params.sendEmail && emailGatewayReady) {
       void deliverNotificationEmail(notificationId, recipient.email, recipient.full_name, params.title, params.message);
     }
     if (recipient?.telephone && params.sendSms) {
@@ -232,33 +426,31 @@ export async function deliverNotificationEmail(
   title: string,
   message: string
 ): Promise<{ sent: boolean; error?: string }> {
-  const transporter = getSmtpTransporter();
-  if (!transporter) {
-    db.prepare("UPDATE notifications SET email_status = 'NOT_APPLICABLE', email_error = 'SMTP not configured' WHERE id = ?").run(
+  if (!isEmailConfigured()) {
+    db.prepare("UPDATE notifications SET email_status = 'NOT_APPLICABLE', email_error = 'Email gateway not configured' WHERE id = ?").run(
       notificationId
     );
-    return { sent: false, error: 'SMTP is not configured in server environment.' };
+    return { sent: false, error: 'Email gateway is not configured in server environment.' };
   }
 
-  try {
-    const from = process.env.SMTP_FROM || 'Lubaga Hospital IT Desk <it-desk@lubagahospital.org>';
-    await transporter.sendMail({
-      from,
-      to: toEmail,
-      subject: `[Lubaga IT Desk] ${title}`,
-      text: `${title}\n\n${message}\n\nUganda Martyrs' Hospital Lubaga - IT Department`,
-      html: buildNotificationEmailHtml(title, message, recipientName),
-    });
+  const sendResult = await sendEmailViaConfiguredGateway({
+    toEmail,
+    subject: `[Lubaga IT Desk] ${title}`,
+    text: `${title}\n\n${message}\n\nUganda Martyrs' Hospital Lubaga - IT Department`,
+    html: buildNotificationEmailHtml(title, message, recipientName),
+  });
+
+  if (sendResult.sent) {
     db.prepare("UPDATE notifications SET email_status = 'SENT', email_error = '' WHERE id = ?").run(notificationId);
     return { sent: true };
-  } catch (err) {
-    const errMsg = err instanceof Error ? err.message : 'SMTP delivery failed';
-    db.prepare("UPDATE notifications SET email_status = 'FAILED', email_error = ? WHERE id = ?").run(
-      errMsg.slice(0, 500),
-      notificationId
-    );
-    return { sent: false, error: errMsg };
   }
+
+  const errMsg = sendResult.error || 'Email delivery failed';
+  db.prepare("UPDATE notifications SET email_status = 'FAILED', email_error = ? WHERE id = ?").run(
+    errMsg.slice(0, 500),
+    notificationId
+  );
+  return { sent: false, error: errMsg };
 }
 
 export function notifyAllAdmins(params: {

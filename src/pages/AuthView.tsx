@@ -232,6 +232,9 @@ export function AuthView({
         ok: boolean;
         requiresActivation?: boolean;
         email?: string;
+        emailSent?: boolean;
+        emailStatus?: string;
+        emailError?: string;
         previewOtp?: string;
         token?: string;
         user: UserProfile;
@@ -268,10 +271,22 @@ export function AuthView({
       setActivationEmail(targetEmail);
       setActivationOtp('');
       setPreviewOtp(res.previewOtp || '');
-      setSuccessNotice(
-        `Activation mail and 6-digit OTP sent to ${targetEmail}. Verify your account below before logging into the dashboard.`
-      );
       setStaffMode('activate');
+      if (res.emailSent) {
+        setSuccessNotice(
+          `A 6-digit OTP verification code has been sent to ${targetEmail}. Check your email inbox to activate your account.`
+        );
+      } else if (res.previewOtp) {
+        setSuccessNotice(
+          `Account created for ${targetEmail}. No server email provider secret is configured yet, so your preview OTP is displayed below.`
+        );
+      } else {
+        setError(
+          res.emailError
+            ? `Account created, but sending OTP email to ${targetEmail} failed: ${res.emailError}`
+            : `Account created, but sending OTP email to ${targetEmail} failed. Click "Resend OTP" to try again.`
+        );
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create staff account.');
     } finally {
@@ -310,12 +325,29 @@ export function AuthView({
     setError('');
     setSuccessNotice('');
     try {
-      const res = await apiFetch<{ ok: boolean; email: string; previewOtp?: string }>('/api/auth/resend-activation', {
+      const res = await apiFetch<{
+        ok: boolean;
+        email: string;
+        emailSent?: boolean;
+        emailStatus?: string;
+        emailError?: string;
+        previewOtp?: string;
+      }>('/api/auth/resend-activation', {
         method: 'POST',
         body: JSON.stringify({ email: activationEmail.trim() }),
       });
       setPreviewOtp(res.previewOtp || '');
-      setSuccessNotice(`A fresh 6-digit activation OTP and link have been sent to ${res.email}.`);
+      if (res.emailSent) {
+        setSuccessNotice(`A fresh 6-digit verification OTP has been sent to ${res.email}.`);
+      } else if (res.previewOtp) {
+        setSuccessNotice(`A fresh preview OTP has been generated for ${res.email} (server email gateway unset).`);
+      } else {
+        setError(
+          res.emailError
+            ? `Failed to email OTP to ${res.email}: ${res.emailError}`
+            : `Failed to email OTP to ${res.email}. Please check server email settings and retry.`
+        );
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to resend activation OTP.');
     } finally {
@@ -371,12 +403,22 @@ export function AuthView({
     } catch (err) {
       if (err instanceof ApiError && err.status === 403 && err.data?.requiresActivation) {
         const emailFromErr = typeof err.data.email === 'string' ? err.data.email : username;
+        const previewFromErr = typeof err.data.previewOtp === 'string' ? err.data.previewOtp : '';
+        const emailSentFromErr = Boolean(err.data.emailSent);
+        const emailErrorFromErr = typeof err.data.emailError === 'string' ? err.data.emailError : '';
         setPortal('STAFF');
         setActivePortal('STAFF');
         setActivationEmail(emailFromErr);
-        setPreviewOtp('');
+        setActivationOtp('');
+        setPreviewOtp(previewFromErr);
         setStaffMode('activate');
-        setError(err.message);
+        if (emailSentFromErr) {
+          setSuccessNotice(`Account verification required. A fresh 6-digit OTP has been sent to ${emailFromErr}.`);
+        } else if (previewFromErr) {
+          setSuccessNotice(`Account verification required for ${emailFromErr}. Use the preview OTP below to activate.`);
+        } else {
+          setError(emailErrorFromErr ? `${err.message} (${emailErrorFromErr})` : err.message);
+        }
       } else {
         setError(err instanceof Error ? err.message : 'Sign-in failed.');
       }
@@ -677,9 +719,14 @@ export function AuthView({
                       </div>
 
                       {previewOtp && (
-                        <div className="rounded-lg bg-amber-50 border border-amber-300 p-3.5 text-xs text-amber-950">
-                          <span className="font-semibold">Preview Mode OTP (Mail/SMS gateway unset):</span>{' '}
-                          <span className="font-mono text-sm font-bold tracking-widest text-amber-900">{previewOtp}</span>
+                        <div className="rounded-lg bg-amber-50 border border-amber-300 p-3.5 text-xs text-amber-950 space-y-1">
+                          <div>
+                            <span className="font-semibold">Preview OTP (Email gateway secret not configured yet):</span>{' '}
+                            <span className="font-mono text-sm font-bold tracking-widest text-amber-900">{previewOtp}</span>
+                          </div>
+                          <p className="text-[11px] text-amber-900/80">
+                            To send real OTP emails to registered inboxes, configure an email provider in server Secrets (Gmail App Password, SMTP, Resend, SendGrid, or Brevo).
+                          </p>
                         </div>
                       )}
 

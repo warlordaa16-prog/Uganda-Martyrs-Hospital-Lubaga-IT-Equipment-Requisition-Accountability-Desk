@@ -16,8 +16,8 @@ import { checkpointDatabase, db, getSetting } from '../db.ts';
 import {
   dispatchDirectEmail,
   dispatchSms,
+  isEmailConfigured,
   isSmsConfigured,
-  isSmtpConfigured,
   notifyAllAdmins,
 } from '../mailer.ts';
 import {
@@ -88,6 +88,15 @@ function generateActivationCredentials() {
   };
 }
 
+function escapeEmailHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 async function dispatchActivationNotice(params: {
   userId: number;
   email: string;
@@ -96,32 +105,66 @@ async function dispatchActivationNotice(params: {
   otp: string;
   activationToken: string;
   origin: string;
-}): Promise<{ previewOtp?: string; emailStatus: string; smsStatus: string }> {
+}): Promise<{
+  previewOtp?: string;
+  emailSent: boolean;
+  emailStatus: string;
+  emailError?: string;
+  smsStatus: string;
+}> {
   const activationUrl = `${params.origin}/?activate_token=${encodeURIComponent(params.activationToken)}&email=${encodeURIComponent(params.email)}`;
-  const subject = 'Activate Your Lubaga Hospital Asset Booking Account';
-  const body = `Your verification OTP code is: ${params.otp} (valid for 15 minutes).\n\nYou can also activate your account directly using this link:\n${activationUrl}\n\nYour account cannot access the dashboard until activation is completed.`;
+  const subject = 'Your Lubaga Hospital IT Desk Verification OTP';
+  const body = `Your 6-digit verification OTP code is: ${params.otp} (valid for 15 minutes).\n\nYou can also activate your account directly using this link:\n${activationUrl}\n\nYour account cannot access the dashboard until email verification is completed.`;
+  const htmlBody = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
+      <div style="background-color: #0b1f3a; color: #ffffff; padding: 20px 24px;">
+        <div style="font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.85;">Uganda Martyrs' Hospital Lubaga</div>
+        <div style="font-size: 18px; font-weight: 700; margin-top: 4px;">IT Asset Booking &amp; Equipment Desk</div>
+      </div>
+      <div style="padding: 24px; background-color: #ffffff; color: #0f172a;">
+        <p style="margin: 0 0 12px 0; font-size: 14px;">Dear ${escapeEmailHtml(params.fullName)},</p>
+        <p style="margin: 0 0 16px 0; font-size: 14px; line-height: 1.6; color: #334155;">Use the 6-digit verification OTP code below to verify your registered email address (<strong>${escapeEmailHtml(params.email)}</strong>) and activate your account:</p>
+        <div style="margin: 16px 0 20px 0; padding: 16px; background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; text-align: center;">
+          <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: #475569; margin-bottom: 6px;">6-Digit Verification OTP</div>
+          <div style="font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 32px; font-weight: 700; letter-spacing: 0.3em; color: #0b1f3a;">${escapeEmailHtml(params.otp)}</div>
+          <div style="font-size: 12px; color: #64748b; margin-top: 8px;">Valid for 15 minutes</div>
+        </div>
+        <p style="margin: 0 0 16px 0; font-size: 13px; color: #334155;">Or click the button below to activate directly:</p>
+        <p style="margin: 0 0 20px 0;">
+          <a href="${escapeEmailHtml(activationUrl)}" style="display: inline-block; padding: 10px 18px; background-color: #2563eb; color: #ffffff; text-decoration: none; border-radius: 6px; font-size: 14px; font-weight: 600;">Verify &amp; Activate Account</a>
+        </p>
+        <div style="border-top: 1px solid #e2e8f0; padding-top: 14px; font-size: 12px; color: #64748b;">
+          Lubaga Hospital Information Technology Department · Asset Booking System
+        </div>
+      </div>
+    </div>
+  `;
 
-  const [emailRes, smsRes] = await Promise.all([
-    dispatchDirectEmail({
-      toEmail: params.email,
-      recipientName: params.fullName,
-      subject,
-      body,
-      relatedEntityType: 'user',
-      relatedEntityId: params.userId,
-    }),
-    dispatchSms({
-      toPhone: params.telephone,
-      body: `Lubaga IT Asset Desk OTP: ${params.otp}. Enter this code to activate your account (valid 15 mins).`,
-      relatedEntityType: 'user',
-      relatedEntityId: params.userId,
-    }),
-  ]);
+  const emailRes = await dispatchDirectEmail({
+    toEmail: params.email,
+    recipientName: params.fullName,
+    subject,
+    body,
+    htmlBody,
+    relatedEntityType: 'user',
+    relatedEntityId: params.userId,
+  });
 
-  const previewAllowed = !isSmtpConfigured() && !isSmsConfigured();
+  const smsRes = isSmsConfigured()
+    ? await dispatchSms({
+        toPhone: params.telephone,
+        body: `Lubaga IT Asset Desk OTP: ${params.otp}. Enter this code to activate your account (valid 15 mins).`,
+        relatedEntityType: 'user',
+        relatedEntityId: params.userId,
+      })
+    : { sent: false, status: 'NOT_APPLICABLE' };
+
+  const previewAllowed = !isEmailConfigured();
   return {
     previewOtp: previewAllowed ? params.otp : undefined,
+    emailSent: emailRes.sent,
     emailStatus: emailRes.status,
+    emailError: emailRes.error,
     smsStatus: smsRes.status,
   };
 }
@@ -463,6 +506,7 @@ router.post('/register', async (req, res) => {
   }
 
   const passwordHash = hashPassword(String(password));
+  const activation = generateActivationCredentials();
 
   const info = db.prepare(`
     INSERT INTO users (
@@ -470,7 +514,7 @@ router.post('/register', async (req, res) => {
       username, password_hash, role, is_active, is_verified,
       activation_otp_hash, activation_otp_expires_at, activation_token_hash,
       auth_provider, must_change_password
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'STAFF', 1, 1, NULL, NULL, NULL, 'LOCAL', 0)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'STAFF', 1, 0, ?, ?, ?, 'LOCAL', 0)
   `).run(
     cleanStaffNo,
     cleanFirst,
@@ -481,39 +525,54 @@ router.post('/register', async (req, res) => {
     cleanEmail,
     cleanPhone,
     cleanUsername,
-    passwordHash
+    passwordHash,
+    activation.otpHash,
+    activation.expiresAt,
+    activation.tokenHash
   );
 
   const newUserId = Number(info.lastInsertRowid);
   checkpointDatabase(true);
+
+  const { origin } = resolveRpAndOrigin(req);
+  const dispatch = await dispatchActivationNotice({
+    userId: newUserId,
+    email: cleanEmail,
+    telephone: cleanPhone,
+    fullName: cleanName,
+    otp: activation.otp,
+    activationToken: activation.activationToken,
+    origin,
+  });
+
   logAudit({
     userId: newUserId,
     action: 'STAFF_SELF_REGISTERED',
     entityType: 'user',
     entityId: newUserId,
-    description: `Hospital staff "${cleanName}" (${cleanStaffNo}) registered and activated (${cleanUsername}).`,
+    description: `Hospital staff "${cleanName}" (${cleanStaffNo}) registered (${cleanUsername}); OTP email status: ${dispatch.emailStatus}.`,
     ipAddress: ip,
   });
 
   notifyAllAdmins({
     type: 'ACCOUNT_CREATED',
     title: 'New Staff Account Registered',
-    message: `${cleanName} (${cleanStaffNo}) created a staff account (${cleanUsername}).`,
+    message: `${cleanName} (${cleanStaffNo}) created a staff account (${cleanUsername}) and requested email OTP activation.`,
     relatedEntityType: 'user',
     relatedEntityId: newUserId,
     sendEmail: false,
   });
 
   clearIpRateLimit(ip);
-  const session = createSession(newUserId, ip, req.headers['user-agent'] || '');
-  setSessionCookie(req, res, session.token, 'STAFF');
   checkpointDatabase(true);
   res.status(201).json({
     ok: true,
-    requiresActivation: false,
+    requiresActivation: true,
     email: cleanEmail,
-    token: session.token,
-    expiresAt: session.expiresAt,
+    emailSent: dispatch.emailSent,
+    emailStatus: dispatch.emailStatus,
+    emailError: dispatch.emailError,
+    previewOtp: dispatch.previewOtp,
     user: getUserPayload(newUserId),
   });
 });
@@ -644,13 +703,13 @@ router.post('/resend-activation', async (req, res) => {
 
   const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
   if (!cleanEmail) {
-    res.status(400).json({ error: 'Account email is required.' });
+    res.status(400).json({ error: 'Account email or username is required.' });
     return;
   }
 
   const user = db
-    .prepare('SELECT id, full_name, email, telephone, is_verified, is_active FROM users WHERE LOWER(email) = ? OR LOWER(username) = ? LIMIT 1')
-    .get(cleanEmail, cleanEmail) as
+    .prepare('SELECT id, full_name, email, telephone, is_verified, is_active FROM users WHERE LOWER(email) = ? OR LOWER(username) = ? OR UPPER(staff_number) = UPPER(?) LIMIT 1')
+    .get(cleanEmail, cleanEmail, cleanEmail) as
     | { id: number; full_name: string; email: string; telephone: string; is_verified: number; is_active: number }
     | undefined;
 
@@ -685,15 +744,19 @@ router.post('/resend-activation', async (req, res) => {
     activationToken: activation.activationToken,
     origin,
   });
+  checkpointDatabase(true);
 
   res.json({
     ok: true,
     email: user.email,
+    emailSent: dispatch.emailSent,
+    emailStatus: dispatch.emailStatus,
+    emailError: dispatch.emailError,
     previewOtp: dispatch.previewOtp,
   });
 });
 
-router.post('/login', (req, res) => {
+router.post('/login', async (req, res) => {
   const ip = getClientIp(req);
   if (!checkIpRateLimit(ip, 25, 15 * 60 * 1000)) {
     res.status(429).json({ error: 'Too many login attempts from this address. Please try again later.' });
@@ -821,11 +884,41 @@ router.post('/login', (req, res) => {
   }
 
   if (user.is_verified !== 1 && user.role !== 'ADMIN') {
+    const profileRow = db
+      .prepare('SELECT full_name, telephone FROM users WHERE id = ?')
+      .get(user.id) as { full_name: string; telephone: string } | undefined;
+    const activation = generateActivationCredentials();
     db.prepare(`
       UPDATE users
-      SET is_verified = 1, activation_otp_hash = NULL, activation_otp_expires_at = NULL, activation_token_hash = NULL, updated_at = datetime('now')
+      SET activation_otp_hash = ?, activation_otp_expires_at = ?, activation_token_hash = ?, updated_at = datetime('now')
       WHERE id = ?
-    `).run(user.id);
+    `).run(activation.otpHash, activation.expiresAt, activation.tokenHash, user.id);
+    checkpointDatabase(true);
+
+    const { origin } = resolveRpAndOrigin(req);
+    const dispatch = await dispatchActivationNotice({
+      userId: user.id,
+      email: user.email,
+      telephone: profileRow?.telephone || '',
+      fullName: profileRow?.full_name || user.username,
+      otp: activation.otp,
+      activationToken: activation.activationToken,
+      origin,
+    });
+    checkpointDatabase(true);
+
+    res.status(403).json({
+      error: dispatch.emailSent
+        ? `Account verification is required. A fresh 6-digit OTP has been sent to ${user.email}.`
+        : 'Account verification is required. Please complete OTP activation below.',
+      requiresActivation: true,
+      email: user.email,
+      emailSent: dispatch.emailSent,
+      emailStatus: dispatch.emailStatus,
+      emailError: dispatch.emailError,
+      previewOtp: dispatch.previewOtp,
+    });
+    return;
   }
 
   clearIpRateLimit(ip);

@@ -5,6 +5,8 @@ import { sweepExpirationsAndOverdue } from '../lifecycle.ts';
 import {
   createNotification,
   deliverNotificationEmail,
+  getConfiguredEmailProvider,
+  isEmailConfigured,
   isSmsConfigured,
   notifyAllAdmins,
 } from '../mailer.ts';
@@ -2187,7 +2189,8 @@ router.get('/settings', (_req, res) => {
   const settings: Record<string, string> = {};
   for (const r of rows) settings[r.key] = r.value;
 
-  const smtpConfigured = Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+  const smtpConfigured = isEmailConfigured();
+  const emailProvider = getConfiguredEmailProvider();
   const smsConfigured = isSmsConfigured();
   const adConfig = getActiveDirectoryConfig();
 
@@ -2211,6 +2214,7 @@ router.get('/settings', (_req, res) => {
   res.json({
     settings,
     smtpConfigured,
+    emailProvider,
     smsConfigured,
     adEnabled: adConfig.enabled,
     failedEmails,
