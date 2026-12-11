@@ -461,20 +461,22 @@ export function notifyAllAdmins(params: {
   relatedEntityId?: number | null;
   sendEmail?: boolean;
   sendSms?: boolean;
-}): void {
+}): Promise<number[]> {
   const admins = db.prepare("SELECT id FROM users WHERE role = 'ADMIN' AND is_active = 1").all() as { id: number }[];
-  for (const admin of admins) {
-    void createNotification({
-      userId: admin.id,
-      type: params.type,
-      title: params.title,
-      message: params.message,
-      relatedEntityType: params.relatedEntityType,
-      relatedEntityId: params.relatedEntityId,
-      sendEmail: params.sendEmail,
-      sendSms: params.sendSms,
-    });
-  }
+  return Promise.all(
+    admins.map((admin) =>
+      createNotification({
+        userId: admin.id,
+        type: params.type,
+        title: params.title,
+        message: params.message,
+        relatedEntityType: params.relatedEntityType,
+        relatedEntityId: params.relatedEntityId,
+        sendEmail: params.sendEmail,
+        sendSms: params.sendSms,
+      })
+    )
+  );
 }
 
 export function notifyItSupportMailList(params: {

@@ -1,7 +1,10 @@
 import { AlertTriangle, CheckCircle2, Clock, ShieldAlert, XCircle } from 'lucide-react';
 import React from 'react';
 
-const STATUS_STYLES: Record<string, { text: string; bg: string; border: string; label: string; tone: 'good' | 'warn' | 'bad' | 'neutral' }> = {
+const STATUS_STYLES: Record<
+  string,
+  { text: string; bg: string; border: string; label: string; tone: 'good' | 'warn' | 'bad' | 'blue' | 'neutral' }
+> = {
   AVAILABLE: { text: 'text-emerald-800', bg: 'bg-emerald-50', border: 'border-emerald-200', label: 'Available', tone: 'good' },
   APPROVED: { text: 'text-emerald-800', bg: 'bg-emerald-50', border: 'border-emerald-200', label: 'Approved', tone: 'good' },
   RETURNED: { text: 'text-emerald-800', bg: 'bg-emerald-50', border: 'border-emerald-200', label: 'Returned', tone: 'good' },
@@ -16,9 +19,12 @@ const STATUS_STYLES: Record<string, { text: string; bg: string; border: string; 
   NEEDS_MAINTENANCE: { text: 'text-amber-800', bg: 'bg-amber-50', border: 'border-amber-200', label: 'Needs Maintenance', tone: 'warn' },
   PARTIALLY_ISSUED: { text: 'text-amber-800', bg: 'bg-amber-50', border: 'border-amber-200', label: 'Partially Issued', tone: 'warn' },
   PARTIALLY_RETURNED: { text: 'text-amber-800', bg: 'bg-amber-50', border: 'border-amber-200', label: 'Partially Returned', tone: 'warn' },
-  BORROWED: { text: 'text-slate-800', bg: 'bg-slate-100', border: 'border-slate-300', label: 'Borrowed', tone: 'neutral' },
-  OUTSTANDING: { text: 'text-slate-800', bg: 'bg-slate-100', border: 'border-slate-300', label: 'Borrowed (Out)', tone: 'neutral' },
-  ISSUED: { text: 'text-slate-800', bg: 'bg-slate-100', border: 'border-slate-300', label: 'Issued', tone: 'neutral' },
+  OUT: { text: 'text-blue-800', bg: 'bg-blue-50', border: 'border-blue-200', label: 'Out', tone: 'blue' },
+  BORROWED: { text: 'text-blue-800', bg: 'bg-blue-50', border: 'border-blue-200', label: 'Out (Borrowed)', tone: 'blue' },
+  OUTSTANDING: { text: 'text-blue-800', bg: 'bg-blue-50', border: 'border-blue-200', label: 'Out (Borrowed)', tone: 'blue' },
+  ISSUED: { text: 'text-blue-800', bg: 'bg-blue-50', border: 'border-blue-200', label: 'Out (Issued)', tone: 'blue' },
+  APPROVAL_DELAYED: { text: 'text-red-800', bg: 'bg-red-50', border: 'border-red-200', label: 'Waited Too Long', tone: 'bad' },
+  WAITING_LONG: { text: 'text-red-800', bg: 'bg-red-50', border: 'border-red-200', label: 'Waited Too Long', tone: 'bad' },
   OVERDUE: { text: 'text-red-800', bg: 'bg-red-50', border: 'border-red-200', label: 'Overdue', tone: 'bad' },
   REJECTED: { text: 'text-red-800', bg: 'bg-red-50', border: 'border-red-200', label: 'Rejected', tone: 'bad' },
   DAMAGED: { text: 'text-red-800', bg: 'bg-red-50', border: 'border-red-200', label: 'Damaged', tone: 'bad' },
@@ -30,6 +36,20 @@ const STATUS_STYLES: Record<string, { text: string; bg: string; border: string; 
   CANCELLED: { text: 'text-slate-700', bg: 'bg-slate-100', border: 'border-slate-200', label: 'Cancelled', tone: 'neutral' },
   RETIRED: { text: 'text-slate-700', bg: 'bg-slate-100', border: 'border-slate-200', label: 'Retired', tone: 'neutral' },
 };
+
+export function formatWaitDuration(hours: number): string {
+  const safeHours = Math.max(0, Number(hours || 0));
+  if (safeHours < 1) {
+    const mins = Math.max(1, Math.round(safeHours * 60));
+    return `${mins}m`;
+  }
+  if (safeHours < 24) {
+    return `${safeHours.toFixed(1).replace(/\.0$/, '')}h`;
+  }
+  const days = Math.floor(safeHours / 24);
+  const remHours = Math.round(safeHours % 24);
+  return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
+}
 
 export function StatusTag({ status, customLabel }: { status: string; customLabel?: string }) {
   const meta = STATUS_STYLES[status] || {
@@ -43,7 +63,7 @@ export function StatusTag({ status, customLabel }: { status: string; customLabel
   const Icon =
     meta.tone === 'good'
       ? CheckCircle2
-      : meta.tone === 'warn'
+      : meta.tone === 'warn' || meta.tone === 'blue'
         ? Clock
         : meta.tone === 'bad'
           ? status === 'REJECTED'

@@ -1,7 +1,7 @@
 import express from 'express';
 import { getActiveDirectoryConfig, testActiveDirectoryConnection } from '../ad.ts';
 import { checkpointDatabase, db, getMysqlSchemaSql, getSetting } from '../db.ts';
-import { sweepExpirationsAndOverdue } from '../lifecycle.ts';
+import { getApprovalAlertHours, sweepExpirationsAndOverdue } from '../lifecycle.ts';
 import {
   createNotification,
   deliverNotificationEmail,
@@ -42,7 +42,7 @@ function checkOptionalBiometricStepUp(req: AuthenticatedRequest): boolean {
 // ======================== DASHBOARD & CHARTS ========================
 
 router.get('/dashboard', (_req, res) => {
-  sweepExpirationsAndOverdue();
+  sweepExpirationsAndOverdue(true);
 
   const unitCounts = db.prepare(`
     SELECT
@@ -143,9 +143,12 @@ router.get('/dashboard', (_req, res) => {
     ORDER BY c.name ASC
   `).all();
 
-  const pendingBookingRequests = db.prepare(`
+  const approvalAlertHours = getApprovalAlertHours();
+
+  const pendingBookingRequestsRaw = db.prepare(`
     SELECT r.id, r.requisition_number, r.purpose, r.booking_mode, r.scheduled_at,
            r.required_date, r.expected_return_date, r.created_at,
+           ROUND((julianday('now') - julianday(replace(replace(r.created_at, 'T', ' '), 'Z', ''))) * 24.0, 2) AS waiting_hours,
            s.full_name AS staff_name, s.staff_number, s.telephone AS staff_phone, s.email AS staff_email,
            COALESCE(d.name, 'Unassigned') AS department_name,
            GROUP_CONCAT(e.name || ' (x' || ri.quantity_requested || ')', ', ') AS items_summary
@@ -158,11 +161,72 @@ router.get('/dashboard', (_req, res) => {
     GROUP BY r.id
     ORDER BY r.created_at ASC
     LIMIT 10
+  `).all() as Array<Record<string, unknown>>;
+
+  const pendingBookingRequests = pendingBookingRequestsRaw.map((r) => {
+    const waitingHours = Number(r.waiting_hours || 0);
+    return {
+      ...r,
+      waiting_hours: waitingHours,
+      approval_delayed: waitingHours >= approvalAlertHours,
+    };
+  });
+
+  const delayedApprovals = db.prepare(`
+    SELECT r.id, r.requisition_number, r.purpose, r.created_at,
+           ROUND((julianday('now') - julianday(replace(replace(r.created_at, 'T', ' '), 'Z', ''))) * 24.0, 2) AS waiting_hours,
+           s.full_name AS staff_name, s.staff_number,
+           COALESCE(d.name, 'Unassigned') AS department_name,
+           COALESCE(GROUP_CONCAT(e.name || ' (x' || ri.quantity_requested || ')', ', '), 'Equipment Request') AS items_summary
+    FROM requisitions r
+    JOIN users s ON s.id = r.staff_id
+    LEFT JOIN departments d ON d.id = r.department_id
+    LEFT JOIN requisition_items ri ON ri.requisition_id = r.id
+    LEFT JOIN equipment e ON e.id = ri.equipment_id
+    WHERE r.status = 'PENDING'
+      AND ((julianday('now') - julianday(replace(replace(r.created_at, 'T', ' '), 'Z', ''))) * 24.0) >= ?
+    GROUP BY r.id
+    ORDER BY r.created_at ASC
+    LIMIT 15
+  `).all(approvalAlertHours);
+
+  const currentlyOut = db.prepare(`
+    SELECT i.id, i.issuance_number, i.issued_at, i.expected_return_date, i.status,
+           u.asset_code, e.name AS equipment_name,
+           COALESCE(NULLIF(i.issued_to_name, ''), s.full_name) AS borrower_name,
+           COALESCE(d.name, 'Unassigned') AS department_name,
+           req.requisition_number,
+           CAST(julianday(date('now', 'localtime')) - julianday(date(i.expected_return_date)) AS INTEGER) AS days_overdue
+    FROM issuances i
+    JOIN equipment_units u ON u.id = i.equipment_unit_id
+    JOIN equipment e ON e.id = u.equipment_id
+    JOIN users s ON s.id = i.staff_id
+    LEFT JOIN departments d ON d.id = s.department_id
+    JOIN requisitions req ON req.id = i.requisition_id
+    WHERE i.status = 'OUTSTANDING'
+    ORDER BY i.issued_at DESC, i.id DESC
+    LIMIT 15
   `).all();
 
-  const recentRequisitions = db.prepare(`
+  const recentlyReturned = db.prepare(`
+    SELECT ret.id, ret.returned_at, ret.condition_on_return, ret.returned_by_name,
+           u.asset_code, e.name AS equipment_name, i.issuance_number, req.requisition_number,
+           COALESCE(d.name, 'Unassigned') AS department_name
+    FROM returns ret
+    JOIN issuances i ON i.id = ret.issuance_id
+    JOIN equipment_units u ON u.id = ret.equipment_unit_id
+    JOIN equipment e ON e.id = u.equipment_id
+    JOIN requisitions req ON req.id = i.requisition_id
+    JOIN users s ON s.id = i.staff_id
+    LEFT JOIN departments d ON d.id = s.department_id
+    ORDER BY ret.returned_at DESC, ret.id DESC
+    LIMIT 15
+  `).all();
+
+  const recentRequisitionsRaw = db.prepare(`
     SELECT r.id, r.requisition_number, r.status, r.booking_mode, r.scheduled_at,
            r.required_date, r.expected_return_date, r.created_at,
+           ROUND((julianday('now') - julianday(replace(replace(r.created_at, 'T', ' '), 'Z', ''))) * 24.0, 2) AS waiting_hours,
            s.full_name AS staff_name, COALESCE(d.name, 'Unassigned') AS department_name,
            GROUP_CONCAT(e.name || ' (x' || ri.quantity_requested || ')', ', ') AS items_summary
     FROM requisitions r
@@ -173,7 +237,16 @@ router.get('/dashboard', (_req, res) => {
     GROUP BY r.id
     ORDER BY r.created_at DESC, r.id DESC
     LIMIT 8
-  `).all();
+  `).all() as Array<Record<string, unknown>>;
+
+  const recentRequisitions = recentRequisitionsRaw.map((r) => {
+    const waitingHours = Number(r.waiting_hours || 0);
+    return {
+      ...r,
+      waiting_hours: waitingHours,
+      approval_delayed: String(r.status) === 'PENDING' && waitingHours >= approvalAlertHours,
+    };
+  });
 
   const recentIssuances = db.prepare(`
     SELECT i.id, i.issuance_number, i.issued_at, i.expected_return_date, i.status,
@@ -202,6 +275,14 @@ router.get('/dashboard', (_req, res) => {
       damagedUnits: unitCounts.damaged_units || 0,
       pendingRequisitions,
       tatExceededCount,
+      delayedApprovalCount: delayedApprovals.length,
+      returnedCount: recentlyReturned.length,
+    },
+    approvalAlertHours,
+    alerts: {
+      delayedApprovals,
+      currentlyOut,
+      recentlyReturned,
     },
     categoryStock,
     pendingBookingRequests,
@@ -925,11 +1006,13 @@ router.put('/units/:id', (req: AuthenticatedRequest, res) => {
 
 router.get('/requisitions', (req, res) => {
   sweepExpirationsAndOverdue();
+  const approvalAlertHours = getApprovalAlertHours();
   const statusFilter = req.query.status ? String(req.query.status).trim() : '';
 
   const rows = db.prepare(`
     SELECT r.*, s.full_name AS staff_name, s.staff_number, s.email AS staff_email, s.telephone AS staff_phone,
-           COALESCE(d.name, 'Unassigned') AS department_name, reviewer.full_name AS reviewed_by_name
+           COALESCE(d.name, 'Unassigned') AS department_name, reviewer.full_name AS reviewed_by_name,
+           ROUND((julianday('now') - julianday(replace(replace(r.created_at, 'T', ' '), 'Z', ''))) * 24.0, 2) AS waiting_hours
     FROM requisitions r
     JOIN users s ON s.id = r.staff_id
     LEFT JOIN departments d ON d.id = r.department_id
@@ -979,8 +1062,11 @@ router.get('/requisitions', (req, res) => {
     const issuances = issStmt.all(r.id) as Array<Record<string, unknown>>;
     const maxTatHours = issuances.reduce((acc, iss) => Math.max(acc, Number(iss.tat_hours || 0)), 0);
     const tatExceeded = issuances.some((iss) => Number(iss.stored_tat_exceeded || 0) === 1 || Number(iss.tat_hours || 0) > 24);
+    const waitingHours = Number(r.waiting_hours || 0);
     return {
       ...r,
+      waiting_hours: waitingHours,
+      approval_delayed: String(r.status) === 'PENDING' && waitingHours >= approvalAlertHours,
       items: itemStmt.all(r.id),
       reservations: resvStmt.all(r.id),
       issuances,
@@ -989,7 +1075,7 @@ router.get('/requisitions', (req, res) => {
     };
   });
 
-  res.json({ requisitions });
+  res.json({ requisitions, approvalAlertHours });
 });
 
 router.post('/requisitions/:id/approve', (req: AuthenticatedRequest, res) => {
@@ -2235,6 +2321,7 @@ router.put('/settings', (req: AuthenticatedRequest, res) => {
     'it_notification_email',
     'it_notification_phone',
     'reservation_expiry_hours',
+    'approval_alert_hours',
     'require_biometric_for_sensitive_admin',
     'return_reminder_hours',
     'max_login_attempts',

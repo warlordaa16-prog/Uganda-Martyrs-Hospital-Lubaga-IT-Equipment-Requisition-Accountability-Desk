@@ -1,8 +1,13 @@
-import { db } from './db.ts';
+import { db, getSetting } from './db.ts';
 import { createNotification, notifyAllAdmins } from './mailer.ts';
 import { logAudit } from './security.ts';
 
 let lastSweepAt = 0;
+
+export function getApprovalAlertHours(): number {
+  const raw = Number(getSetting('approval_alert_hours', '2'));
+  return Number.isFinite(raw) && raw > 0 ? raw : 2;
+}
 
 export function sweepExpirationsAndOverdue(force = false): void {
   const nowMs = Date.now();
@@ -10,6 +15,7 @@ export function sweepExpirationsAndOverdue(force = false): void {
     return;
   }
   lastSweepAt = nowMs;
+  const approvalThresholdHours = getApprovalAlertHours();
 
   const expiredNotificationsToSend: Array<{
     staffId: number;
@@ -24,6 +30,15 @@ export function sweepExpirationsAndOverdue(force = false): void {
     assetCode: string;
     equipmentName: string;
     expectedReturnDate: string;
+  }> = [];
+
+  const delayedApprovalNotifications: Array<{
+    requisitionId: number;
+    requisitionNumber: string;
+    staffName: string;
+    departmentName: string;
+    waitingHours: number;
+    itemsSummary: string;
   }> = [];
 
   const runSweep = db.transaction(() => {
@@ -122,6 +137,52 @@ export function sweepExpirationsAndOverdue(force = false): void {
         });
       }
     }
+
+    // Delayed approval detection: pending requisitions waiting >= approvalThresholdHours
+    const delayedRequisitions = db.prepare(`
+      SELECT r.id, r.requisition_number,
+             s.full_name AS staff_name,
+             COALESCE(d.name, 'Unassigned') AS department_name,
+             ROUND((julianday('now') - julianday(replace(replace(r.created_at, 'T', ' '), 'Z', ''))) * 24.0, 1) AS waiting_hours,
+             COALESCE(GROUP_CONCAT(e.name || ' (x' || ri.quantity_requested || ')', ', '), 'Equipment Request') AS items_summary
+      FROM requisitions r
+      JOIN users s ON s.id = r.staff_id
+      LEFT JOIN departments d ON d.id = r.department_id
+      LEFT JOIN requisition_items ri ON ri.requisition_id = r.id
+      LEFT JOIN equipment e ON e.id = ri.equipment_id
+      WHERE r.status = 'PENDING'
+        AND ((julianday('now') - julianday(replace(replace(r.created_at, 'T', ' '), 'Z', ''))) * 24.0) >= ?
+      GROUP BY r.id
+    `).all(approvalThresholdHours) as Array<{
+      id: number;
+      requisition_number: string;
+      staff_name: string;
+      department_name: string;
+      waiting_hours: number;
+      items_summary: string;
+    }>;
+
+    for (const reqRow of delayedRequisitions) {
+      const existingDelayNotif = db.prepare(`
+        SELECT id FROM notifications
+        WHERE type = 'APPROVAL_DELAYED'
+          AND related_entity_type = 'requisition'
+          AND related_entity_id = ?
+          AND date(created_at) = date('now')
+        LIMIT 1
+      `).get(reqRow.id);
+
+      if (!existingDelayNotif) {
+        delayedApprovalNotifications.push({
+          requisitionId: reqRow.id,
+          requisitionNumber: reqRow.requisition_number,
+          staffName: reqRow.staff_name,
+          departmentName: reqRow.department_name,
+          waitingHours: Number(reqRow.waiting_hours || 0),
+          itemsSummary: reqRow.items_summary,
+        });
+      }
+    }
   });
 
   runSweep.immediate();
@@ -148,12 +209,25 @@ export function sweepExpirationsAndOverdue(force = false): void {
       relatedEntityId: ov.issuanceId,
       sendEmail: true,
     });
-    notifyAllAdmins({
+    void notifyAllAdmins({
       type: 'EQUIPMENT_OVERDUE',
       title: `Overdue Asset Alert: ${ov.assetCode}`,
       message: `${ov.equipmentName} (${ov.assetCode}) is overdue (expected return: ${ov.expectedReturnDate}).`,
       relatedEntityType: 'issuance',
       relatedEntityId: ov.issuanceId,
+      sendEmail: true,
+    });
+  }
+
+  for (const delayed of delayedApprovalNotifications) {
+    const hrs = delayed.waitingHours;
+    const waitLabel = hrs >= 24 ? `${Math.round(hrs / 24)}d` : `${hrs.toFixed(1)}h`;
+    void notifyAllAdmins({
+      type: 'APPROVAL_DELAYED',
+      title: `Delayed Approval Alert: ${delayed.requisitionNumber}`,
+      message: `Requisition ${delayed.requisitionNumber} from ${delayed.staffName} (${delayed.departmentName}) for ${delayed.itemsSummary} has waited ${waitLabel} for approval.`,
+      relatedEntityType: 'requisition',
+      relatedEntityId: delayed.requisitionId,
       sendEmail: true,
     });
   }

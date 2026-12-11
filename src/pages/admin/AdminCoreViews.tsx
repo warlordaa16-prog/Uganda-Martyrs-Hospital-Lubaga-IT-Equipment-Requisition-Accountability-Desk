@@ -14,7 +14,8 @@ import {
 } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChartCanvas } from '../../components/ChartCanvas';
-import { ConfirmModal, StatusTag, formatDateOnly, formatDateTime } from '../../components/StatusText';
+import { EquipmentAlertsPanel, type EquipmentAlertsPayload } from '../../components/EquipmentAlertsPanel';
+import { ConfirmModal, StatusTag, formatDateOnly, formatDateTime, formatWaitDuration } from '../../components/StatusText';
 import { ApiError, apiFetch } from '../../lib/api';
 import { performBiometricStepUp } from '../../lib/biometrics';
 import type {
@@ -58,7 +59,11 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
       damagedUnits: number;
       pendingRequisitions: number;
       tatExceededCount?: number;
+      delayedApprovalCount?: number;
+      returnedCount?: number;
     };
+    approvalAlertHours?: number;
+    alerts?: EquipmentAlertsPayload;
     categoryStock?: CategoryStockItem[];
     pendingBookingRequests?: Array<Record<string, unknown>>;
     charts: {
@@ -80,21 +85,32 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
   const [dashError, setDashError] = useState('');
   const [dashSuccess, setDashSuccess] = useState('');
 
-  async function loadDashboard() {
-    setLoading(true);
-    setDashError('');
+  async function loadDashboard(silent = false) {
+    if (!silent) {
+      setLoading(true);
+      setDashError('');
+    }
     try {
       const res = await apiFetch<typeof data>('/api/admin/dashboard');
       setData(res);
+      if (silent) setDashError('');
     } catch (err) {
-      setDashError(err instanceof Error ? err.message : 'Unable to load IT Administrator dashboard.');
+      if (!silent) {
+        setDashError(err instanceof Error ? err.message : 'Unable to load IT Administrator dashboard.');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }
 
   useEffect(() => {
-    void loadDashboard();
+    void loadDashboard(false);
+    const interval = setInterval(() => {
+      void loadDashboard(true);
+    }, 15_000);
+    return () => clearInterval(interval);
   }, []);
 
   async function handleQuickApprove() {
@@ -160,7 +176,7 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
     const colorMap: Record<string, string> = {
       AVAILABLE: '#15803d',
       RESERVED: '#d97706',
-      BORROWED: '#0b1f3a',
+      BORROWED: '#2563eb',
       UNDER_MAINTENANCE: '#64748b',
       DAMAGED: '#b91c1c',
       RETIRED: '#94a3b8',
@@ -272,7 +288,7 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
         datasets: [
           {
             data: hasData ? [onTime, overdue] : [1],
-            backgroundColor: hasData ? ['#0b1f3a', '#b91c1c'] : ['#e2e8f0'],
+            backgroundColor: hasData ? ['#2563eb', '#dc2626'] : ['#e2e8f0'],
           },
         ],
       },
@@ -311,7 +327,7 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
     { label: 'Total Equipment Units', value: data.summary.totalUnits, tone: 'text-slate-900', action: () => onNavigate('inventory') },
     { label: 'Available Equipment', value: data.summary.availableUnits, tone: 'text-emerald-700', action: () => onNavigate('inventory') },
     { label: 'Reserved Equipment', value: data.summary.reservedUnits, tone: 'text-amber-700', action: () => onNavigate('reservations') },
-    { label: 'Borrowed Equipment', value: data.summary.borrowedUnits, tone: 'text-[#0B1F3A]', action: () => onNavigate('borrowed') },
+    { label: 'Out (Borrowed)', value: data.summary.borrowedUnits, tone: 'text-blue-700', action: () => onNavigate('borrowed') },
     { label: 'Overdue Equipment', value: data.summary.overdueCount, tone: data.summary.overdueCount > 0 ? 'text-red-700' : 'text-slate-900', action: () => onNavigate('overdue') },
     { label: 'Under Maintenance', value: data.summary.maintenanceUnits, tone: 'text-amber-700', action: () => onNavigate('inventory') },
     { label: 'Pending Booking Requests', value: data.summary.pendingRequisitions, tone: data.summary.pendingRequisitions > 0 ? 'text-amber-700' : 'text-slate-900', action: () => onNavigate('requisitions') },
@@ -352,6 +368,16 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
           <span>{dashSuccess}</span>
         </div>
       )}
+
+      {/* Color-Coded Alerts Panel (Red: Waited Too Long, Blue: Out, Green: Returned) */}
+      <EquipmentAlertsPanel
+        alerts={data.alerts}
+        approvalAlertHours={data.approvalAlertHours}
+        isAdmin
+        onOpenDelayedApprovals={() => onNavigate('requisitions')}
+        onOpenOut={() => onNavigate('borrowed')}
+        onOpenReturned={() => onNavigate('returns')}
+      />
 
       {/* 8 Summary Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -437,13 +463,26 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
           <div className="divide-y divide-slate-200">
             {pendingBookings.map((reqItem) => {
               const isScheduled = String(reqItem.booking_mode || '') === 'SCHEDULED';
+              const isDelayed = Boolean(reqItem.approval_delayed);
+              const waitingHours = Number(reqItem.waiting_hours || 0);
               return (
-                <div key={String(reqItem.id)} className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 hover:bg-slate-50/70">
+                <div
+                  key={String(reqItem.id)}
+                  className={`p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${
+                    isDelayed ? 'bg-red-50/50 hover:bg-red-50/80' : 'hover:bg-slate-50/70'
+                  }`}
+                >
                   <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono text-xs font-bold text-slate-900">{String(reqItem.requisition_number)}</span>
                       <span className="text-xs font-semibold text-slate-800">{String(reqItem.staff_name)}</span>
                       <span className="text-xs text-slate-500">· {String(reqItem.department_name)}</span>
+                      {isDelayed && (
+                        <StatusTag
+                          status="APPROVAL_DELAYED"
+                          customLabel={`Waited ${formatWaitDuration(waitingHours)}`}
+                        />
+                      )}
                       {isScheduled && (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 text-[11px] font-medium">
                           <Clock className="w-3 h-3" aria-hidden="true" />
@@ -593,22 +632,31 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
         ) : (
           <>
             <div className="md:hidden divide-y divide-slate-200">
-              {data.recentRequisitions.map((r) => (
-                <div key={String(r.id)} className="p-4 space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="font-mono text-xs font-semibold text-slate-900">{String(r.requisition_number)}</div>
-                      <div className="text-sm font-medium text-slate-900 mt-0.5">{String(r.staff_name)}</div>
+              {data.recentRequisitions.map((r) => {
+                const isDelayed = Boolean(r.approval_delayed);
+                const waitingHours = Number(r.waiting_hours || 0);
+                return (
+                  <div key={String(r.id)} className={`p-4 space-y-2 ${isDelayed ? 'bg-red-50/40' : ''}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-mono text-xs font-semibold text-slate-900">{String(r.requisition_number)}</div>
+                        <div className="text-sm font-medium text-slate-900 mt-0.5">{String(r.staff_name)}</div>
+                      </div>
+                      <div className="flex flex-col items-end gap-1">
+                        <StatusTag status={String(r.status)} />
+                        {isDelayed && (
+                          <StatusTag status="APPROVAL_DELAYED" customLabel={`Waited ${formatWaitDuration(waitingHours)}`} />
+                        )}
+                      </div>
                     </div>
-                    <StatusTag status={String(r.status)} />
+                    <div className="text-xs text-slate-600">{String(r.department_name)}</div>
+                    <div className="text-xs text-slate-700">{String(r.items_summary || '—')}</div>
+                    <div className="text-xs text-slate-500 font-mono tabular-nums">
+                      Required: {formatDateOnly(String(r.required_date))}
+                    </div>
                   </div>
-                  <div className="text-xs text-slate-600">{String(r.department_name)}</div>
-                  <div className="text-xs text-slate-700">{String(r.items_summary || '—')}</div>
-                  <div className="text-xs text-slate-500 font-mono tabular-nums">
-                    Required: {formatDateOnly(String(r.required_date))}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse text-sm">
@@ -623,20 +671,29 @@ export function AdminDashboardView({ onNavigate }: { onNavigate: (sec: AdminSect
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {data.recentRequisitions.map((r) => (
-                    <tr key={String(r.id)} className="hover:bg-slate-50">
-                      <td className="py-2.5 px-4 font-mono text-xs font-semibold text-slate-900">{String(r.requisition_number)}</td>
-                      <td className="py-2.5 px-4 text-slate-900">{String(r.staff_name)}</td>
-                      <td className="py-2.5 px-4 text-slate-600">{String(r.department_name)}</td>
-                      <td className="py-2.5 px-4 text-slate-700">{String(r.items_summary || '—')}</td>
-                      <td className="py-2.5 px-4 font-mono text-xs tabular-nums text-slate-600">
-                        {formatDateOnly(String(r.required_date))}
-                      </td>
-                      <td className="py-2.5 px-4">
-                        <StatusTag status={String(r.status)} />
-                      </td>
-                    </tr>
-                  ))}
+                  {data.recentRequisitions.map((r) => {
+                    const isDelayed = Boolean(r.approval_delayed);
+                    const waitingHours = Number(r.waiting_hours || 0);
+                    return (
+                      <tr key={String(r.id)} className={isDelayed ? 'bg-red-50/40 hover:bg-red-50/70' : 'hover:bg-slate-50'}>
+                        <td className="py-2.5 px-4 font-mono text-xs font-semibold text-slate-900">{String(r.requisition_number)}</td>
+                        <td className="py-2.5 px-4 text-slate-900">{String(r.staff_name)}</td>
+                        <td className="py-2.5 px-4 text-slate-600">{String(r.department_name)}</td>
+                        <td className="py-2.5 px-4 text-slate-700">{String(r.items_summary || '—')}</td>
+                        <td className="py-2.5 px-4 font-mono text-xs tabular-nums text-slate-600">
+                          {formatDateOnly(String(r.required_date))}
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <StatusTag status={String(r.status)} />
+                            {isDelayed && (
+                              <StatusTag status="APPROVAL_DELAYED" customLabel={`Waited ${formatWaitDuration(waitingHours)}`} />
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

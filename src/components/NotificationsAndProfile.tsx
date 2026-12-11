@@ -93,47 +93,83 @@ export function NotificationsView({ onUnreadChange }: { onUnreadChange: (count: 
             <p className="text-xs text-slate-500 mt-1">Equipment updates and approval notices will appear here.</p>
           </div>
         ) : (
-          items.map((item) => (
-            <div
-              key={item.id}
-              className={`p-4 sm:p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4 ${
-                item.is_read === 0 ? 'bg-slate-50/80' : 'bg-white'
-              }`}
-            >
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                  <span className="font-semibold text-slate-900 text-sm">{item.title}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="tabular-nums">{formatDateTime(item.created_at)}</span>
-                  {item.is_read === 0 && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-semibold text-[#0B1F3A]">Unread</span>
-                    </>
-                  )}
-                  {item.email_status !== 'NOT_APPLICABLE' && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="inline-flex items-center gap-1">
-                        <Mail className="w-3 h-3" aria-hidden="true" />
-                        <StatusTag status={item.email_status} customLabel={`Email ${item.email_status}`} />
-                      </span>
-                    </>
-                  )}
+          items.map((item) => {
+            const alertStyle =
+              item.type === 'EQUIPMENT_RETURNED'
+                ? {
+                    row: 'border-l-4 border-l-emerald-600 bg-emerald-50/40',
+                    status: 'RETURNED',
+                    label: 'Returned',
+                  }
+                : item.type === 'APPROVAL_DELAYED'
+                  ? {
+                      row: 'border-l-4 border-l-red-600 bg-red-50/45',
+                      status: 'APPROVAL_DELAYED',
+                      label: 'Waited Too Long',
+                    }
+                  : item.type === 'EQUIPMENT_OVERDUE' || item.type === 'EQUIPMENT_DAMAGED'
+                    ? {
+                        row: 'border-l-4 border-l-red-600 bg-red-50/40',
+                        status: item.type === 'EQUIPMENT_DAMAGED' ? 'DAMAGED' : 'OVERDUE',
+                        label: item.type === 'EQUIPMENT_DAMAGED' ? 'Damaged' : 'Overdue',
+                      }
+                    : item.type === 'EQUIPMENT_ISSUED'
+                      ? {
+                          row: 'border-l-4 border-l-blue-600 bg-blue-50/40',
+                          status: 'OUT',
+                          label: 'Out',
+                        }
+                      : item.type === 'NEW_REQUISITION'
+                        ? {
+                            row: 'border-l-4 border-l-[#2563EB] bg-blue-50/25',
+                            status: 'PENDING',
+                            label: 'New Requisition',
+                          }
+                        : null;
+
+            return (
+              <div
+                key={item.id}
+                className={`p-4 sm:p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4 ${
+                  alertStyle ? alertStyle.row : item.is_read === 0 ? 'bg-slate-50/80' : 'bg-white'
+                }`}
+              >
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                    <span className="font-semibold text-slate-900 text-sm">{item.title}</span>
+                    {alertStyle && <StatusTag status={alertStyle.status} customLabel={alertStyle.label} />}
+                    <span aria-hidden="true">·</span>
+                    <span className="tabular-nums">{formatDateTime(item.created_at)}</span>
+                    {item.is_read === 0 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-semibold text-[#0B1F3A]">Unread</span>
+                      </>
+                    )}
+                    {item.email_status !== 'NOT_APPLICABLE' && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1">
+                          <Mail className="w-3 h-3" aria-hidden="true" />
+                          <StatusTag status={item.email_status} customLabel={`Email ${item.email_status}`} />
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  <p className="text-sm text-slate-700 leading-relaxed">{item.message}</p>
                 </div>
-                <p className="text-sm text-slate-700 leading-relaxed">{item.message}</p>
+                {item.is_read === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => markRead(item.id)}
+                    className="min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-100 whitespace-nowrap shrink-0 self-start"
+                  >
+                    Mark Read
+                  </button>
+                )}
               </div>
-              {item.is_read === 0 && (
-                <button
-                  type="button"
-                  onClick={() => markRead(item.id)}
-                  className="min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-100 whitespace-nowrap shrink-0 self-start"
-                >
-                  Mark Read
-                </button>
-              )}
-            </div>
-          ))
+            );
+          })
         )}
       </div>
       )}

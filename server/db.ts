@@ -584,6 +584,7 @@ export function initDatabase(): void {
     it_notification_email: process.env.IT_NOTIFICATION_EMAIL || 'ictsupport@lubagahospital.org',
     it_notification_phone: process.env.IT_NOTIFICATION_PHONE || '+256414000000',
     reservation_expiry_hours: '24',
+    approval_alert_hours: '2',
     require_biometric_for_sensitive_admin: 'false',
     return_reminder_hours: '24',
     max_login_attempts: '5',

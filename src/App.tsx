@@ -178,6 +178,10 @@ export default function App() {
   const [adminSection, setAdminSection] = useState<AdminSection>(initialRoute.adminSection);
   const [staffSection, setStaffSection] = useState<StaffSection>(initialRoute.staffSection);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [liveAdminAlerts, setLiveAdminAlerts] = useState<
+    Array<{ id: number; type: string; title: string; message: string; created_at: string }>
+  >([]);
+  const [dismissedAlertMaxId, setDismissedAlertMaxId] = useState<number>(0);
 
   const verifySession = useCallback(async (isInitialRestore: boolean) => {
     if (isInitialRestore) {
@@ -250,21 +254,57 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (authStatus !== 'authenticated' || !user) return;
-    const interval = setInterval(() => {
+    if (authStatus !== 'authenticated' || !user) {
+      setLiveAdminAlerts([]);
+      return;
+    }
+    let cancelled = false;
+    async function pollNotifications() {
+      try {
+        const res = await apiFetch<{
+          unreadCount: number;
+          notifications: Array<{ id: number; type: string; title: string; message: string; is_read: number; created_at: string }>;
+        }>('/api/notifications');
+        if (cancelled) return;
+        setUser((prev) => (prev ? { ...prev, unread_notifications: res.unreadCount } : prev));
+        if (user?.role === 'ADMIN') {
+          const urgent = res.notifications.filter(
+            (n) => !n.is_read && (n.type === 'NEW_REQUISITION' || n.type === 'APPROVAL_DELAYED')
+          );
+          setLiveAdminAlerts(urgent);
+        } else {
+          setLiveAdminAlerts([]);
+        }
+      } catch {
+        // Keep existing session state intact on transient polling failures
+      }
+    }
+    void pollNotifications();
+    const sessionInterval = setInterval(() => {
       void verifySession(false);
     }, 60_000);
+    const notifInterval = setInterval(() => {
+      void pollNotifications();
+    }, 10_000);
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
         void verifySession(false);
+        void pollNotifications();
       }
     };
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => {
-      clearInterval(interval);
-      document.removeEventListener('visibilitychange', handleVisibility);
+    const handleFocus = () => {
+      void pollNotifications();
     };
-  }, [authStatus, user?.id, verifySession]);
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', handleFocus);
+    return () => {
+      cancelled = true;
+      clearInterval(sessionInterval);
+      clearInterval(notifInterval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', handleFocus);
+    };
+  }, [authStatus, user?.id, user?.role, verifySession]);
 
   useEffect(() => {
     function handleHashOrPopState() {
@@ -635,6 +675,66 @@ export default function App() {
               </button>
             </div>
           </header>
+
+          {isAdmin &&
+            (() => {
+              const visibleAlerts = liveAdminAlerts.filter((a) => a.id > dismissedAlertMaxId);
+              if (visibleAlerts.length === 0) return null;
+              const hasDelayed = visibleAlerts.some((a) => a.type === 'APPROVAL_DELAYED');
+              const newest = visibleAlerts[0];
+              const maxId = Math.max(...visibleAlerts.map((a) => a.id));
+              return (
+                <div
+                  role="status"
+                  className={`border-b px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 ${
+                    hasDelayed
+                      ? 'bg-red-50 border-red-200 text-red-950'
+                      : 'bg-blue-50 border-blue-200 text-blue-950'
+                  }`}
+                >
+                  <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
+                    {hasDelayed ? (
+                      <AlertTriangle className="w-4 h-4 text-red-700 shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
+                    ) : (
+                      <Bell className="w-4 h-4 text-blue-700 shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
+                    )}
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold truncate">
+                        {newest.title}
+                        {visibleAlerts.length > 1 ? ` (+${visibleAlerts.length - 1} more unread)` : ''}
+                      </div>
+                      <div className="text-xs opacity-90 line-clamp-1">{newest.message}</div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => selectNav('requisitions')}
+                      className={`px-3 py-1.5 text-xs font-semibold text-white rounded-md transition-colors ${
+                        hasDelayed ? 'bg-red-700 hover:bg-red-800' : 'bg-blue-700 hover:bg-blue-800'
+                      }`}
+                    >
+                      Review Booking Requests
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => selectNav('notifications')}
+                      className="px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-md"
+                    >
+                      Inbox
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDismissedAlertMaxId(maxId)}
+                      className="p-1.5 rounded-md hover:bg-black/5 text-slate-600"
+                      aria-label="Dismiss alert banner"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
 
           <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-20 lg:pb-8 max-w-[1440px] w-full mx-auto min-w-0">
             {isAdmin ? (

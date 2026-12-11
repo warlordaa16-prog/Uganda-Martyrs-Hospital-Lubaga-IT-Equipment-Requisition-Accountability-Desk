@@ -1,6 +1,6 @@
 import express from 'express';
-import { db } from '../db.ts';
-import { sweepExpirationsAndOverdue } from '../lifecycle.ts';
+import { checkpointDatabase, db } from '../db.ts';
+import { getApprovalAlertHours, sweepExpirationsAndOverdue } from '../lifecycle.ts';
 import { notifyAllAdmins, notifyItSupportMailList } from '../mailer.ts';
 import { type AuthenticatedRequest, getClientIp, logAudit, requireAuth } from '../security.ts';
 
@@ -87,9 +87,12 @@ router.get('/dashboard', (req: AuthenticatedRequest, res) => {
     ORDER BY c.name ASC
   `).all();
 
-  const recentRequisitionRows = db.prepare(`
+  const approvalAlertHours = getApprovalAlertHours();
+
+  const recentRequisitionRowsRaw = db.prepare(`
     SELECT r.id, r.requisition_number, r.purpose, r.booking_mode, r.scheduled_at,
            r.required_date, r.expected_return_date, r.status, r.rejection_reason, r.created_at,
+           ROUND((julianday('now') - julianday(replace(replace(r.created_at, 'T', ' '), 'Z', ''))) * 24.0, 2) AS waiting_hours,
            GROUP_CONCAT(e.name || ' (x' || ri.quantity_requested || ')', ', ') AS items_summary
     FROM requisitions r
     LEFT JOIN requisition_items ri ON ri.requisition_id = r.id
@@ -98,6 +101,42 @@ router.get('/dashboard', (req: AuthenticatedRequest, res) => {
     GROUP BY r.id
     ORDER BY r.created_at DESC, r.id DESC
     LIMIT 10
+  `).all(staffId) as Array<Record<string, unknown>>;
+
+  const recentRequisitionRows = recentRequisitionRowsRaw.map((r) => {
+    const waitingHours = Number(r.waiting_hours || 0);
+    return {
+      ...r,
+      waiting_hours: waitingHours,
+      approval_delayed: String(r.status) === 'PENDING' && waitingHours >= approvalAlertHours,
+    };
+  });
+
+  const delayedApprovals = db.prepare(`
+    SELECT r.id, r.requisition_number, r.purpose, r.created_at,
+           ROUND((julianday('now') - julianday(replace(replace(r.created_at, 'T', ' '), 'Z', ''))) * 24.0, 2) AS waiting_hours,
+           COALESCE(GROUP_CONCAT(e.name || ' (x' || ri.quantity_requested || ')', ', '), 'Equipment Request') AS items_summary
+    FROM requisitions r
+    LEFT JOIN requisition_items ri ON ri.requisition_id = r.id
+    LEFT JOIN equipment e ON e.id = ri.equipment_id
+    WHERE r.staff_id = ? AND r.status = 'PENDING'
+      AND ((julianday('now') - julianday(replace(replace(r.created_at, 'T', ' '), 'Z', ''))) * 24.0) >= ?
+    GROUP BY r.id
+    ORDER BY r.created_at ASC
+    LIMIT 10
+  `).all(staffId, approvalAlertHours);
+
+  const recentlyReturned = db.prepare(`
+    SELECT ret.id, ret.returned_at, ret.condition_on_return, ret.returned_by_name,
+           u.asset_code, e.name AS equipment_name, i.issuance_number, req.requisition_number
+    FROM returns ret
+    JOIN issuances i ON i.id = ret.issuance_id
+    JOIN equipment_units u ON u.id = ret.equipment_unit_id
+    JOIN equipment e ON e.id = u.equipment_id
+    JOIN requisitions req ON req.id = i.requisition_id
+    WHERE i.staff_id = ?
+    ORDER BY ret.returned_at DESC, ret.id DESC
+    LIMIT 8
   `).all(staffId);
 
   const recentHistory = db.prepare(`
@@ -120,6 +159,14 @@ router.get('/dashboard', (req: AuthenticatedRequest, res) => {
       activeReservations,
       borrowedCount,
       overdueCount,
+      delayedApprovalCount: delayedApprovals.length,
+      returnedCount: recentlyReturned.length,
+    },
+    approvalAlertHours,
+    alerts: {
+      delayedApprovals,
+      currentlyOut: borrowedItems,
+      recentlyReturned,
     },
     categoryStock,
     borrowedItems,
@@ -175,10 +222,12 @@ router.get('/equipment', (req: AuthenticatedRequest, res) => {
 router.get('/requisitions', (req: AuthenticatedRequest, res) => {
   if (!req.user) return;
   sweepExpirationsAndOverdue();
+  const approvalAlertHours = getApprovalAlertHours();
 
   const rows = db.prepare(`
     SELECT r.*, COALESCE(d.name, 'Unassigned') AS department_name,
-           reviewer.full_name AS reviewed_by_name
+           reviewer.full_name AS reviewed_by_name,
+           ROUND((julianday('now') - julianday(replace(replace(r.created_at, 'T', ' '), 'Z', ''))) * 24.0, 2) AS waiting_hours
     FROM requisitions r
     LEFT JOIN departments d ON d.id = r.department_id
     LEFT JOIN users reviewer ON reviewer.id = r.reviewed_by
@@ -194,12 +243,17 @@ router.get('/requisitions', (req: AuthenticatedRequest, res) => {
     WHERE ri.requisition_id = ?
   `);
 
-  const requisitions = rows.map((r) => ({
-    ...r,
-    items: itemStmt.all(r.id),
-  }));
+  const requisitions = rows.map((r) => {
+    const waitingHours = Number(r.waiting_hours || 0);
+    return {
+      ...r,
+      waiting_hours: waitingHours,
+      approval_delayed: String(r.status) === 'PENDING' && waitingHours >= approvalAlertHours,
+      items: itemStmt.all(r.id),
+    };
+  });
 
-  res.json({ requisitions });
+  res.json({ requisitions, approvalAlertHours });
 });
 
 router.get('/requisitions/:id', (req: AuthenticatedRequest, res) => {
@@ -241,7 +295,7 @@ router.get('/requisitions/:id', (req: AuthenticatedRequest, res) => {
   res.json({ requisition: { ...reqRow, items, reservations } });
 });
 
-router.post('/requisitions', (req: AuthenticatedRequest, res) => {
+router.post('/requisitions', async (req: AuthenticatedRequest, res) => {
   if (!req.user) return;
   sweepExpirationsAndOverdue();
 
@@ -389,7 +443,7 @@ router.post('/requisitions', (req: AuthenticatedRequest, res) => {
   const notifTitle = `New Booking Request: ${created.reqNumber}`;
   const notifMsg = `${req.user.full_name} (${req.user.department_name}, ${req.user.telephone}) booked ${qty}x ${equipmentRow.name} (${scheduleSummary}). Purpose: "${cleanPurpose}".`;
 
-  notifyAllAdmins({
+  const adminNotificationIds = await notifyAllAdmins({
     type: 'NEW_REQUISITION',
     title: notifTitle,
     message: notifMsg,
@@ -406,12 +460,15 @@ router.post('/requisitions', (req: AuthenticatedRequest, res) => {
     relatedEntityId: created.requisitionId,
   });
 
+  checkpointDatabase(true);
+
   res.status(201).json({
     id: created.requisitionId,
     requisition_number: created.reqNumber,
     booking_mode: mode,
     scheduled_at: effectiveScheduledAt,
     status: 'PENDING',
+    adminNotifiedCount: adminNotificationIds.length,
   });
 });
 

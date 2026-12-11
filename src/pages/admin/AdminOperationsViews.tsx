@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChartCanvas } from '../../components/ChartCanvas';
-import { ConfirmModal, StatusTag, formatDateOnly, formatDateTime } from '../../components/StatusText';
+import { ConfirmModal, StatusTag, formatDateOnly, formatDateTime, formatWaitDuration } from '../../components/StatusText';
 import { ApiError, apiFetch, downloadAuthenticatedFile } from '../../lib/api';
 import { performBiometricStepUp } from '../../lib/biometrics';
 import type { Department, EquipmentCategory, EquipmentModel } from '../../types';
@@ -305,9 +305,11 @@ export function AdminRequisitionsView({ onNavigateToReservations }: { onNavigate
                 const isScheduled = String(r.booking_mode || '') === 'SCHEDULED';
                 const maxTat = Number(r.max_tat_hours || 0);
                 const tatExceeded = Boolean(r.tat_exceeded);
+                const isDelayed = Boolean(r.approval_delayed);
+                const waitingHours = Number(r.waiting_hours || 0);
 
                 return (
-                  <div key={String(r.id)} className="p-4 space-y-3">
+                  <div key={String(r.id)} className={`p-4 space-y-3 ${isDelayed ? 'bg-red-50/40' : ''}`}>
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -323,6 +325,12 @@ export function AdminRequisitionsView({ onNavigateToReservations }: { onNavigate
                       </div>
                       <div className="flex flex-col items-end gap-1 shrink-0">
                         <StatusTag status={String(r.status)} />
+                        {isDelayed && (
+                          <StatusTag
+                            status="APPROVAL_DELAYED"
+                            customLabel={`Waited ${formatWaitDuration(waitingHours)}`}
+                          />
+                        )}
                         {issuances.length > 0 && (
                           <span
                             className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded ${
@@ -435,9 +443,11 @@ export function AdminRequisitionsView({ onNavigateToReservations }: { onNavigate
                     const isScheduled = String(r.booking_mode || '') === 'SCHEDULED';
                     const maxTat = Number(r.max_tat_hours || 0);
                     const tatExceeded = Boolean(r.tat_exceeded);
+                    const isDelayed = Boolean(r.approval_delayed);
+                    const waitingHours = Number(r.waiting_hours || 0);
 
                     return (
-                      <tr key={String(r.id)} className="hover:bg-slate-50 align-top">
+                      <tr key={String(r.id)} className={`${isDelayed ? 'bg-red-50/40 hover:bg-red-50/70' : 'hover:bg-slate-50'} align-top`}>
                         <td className="py-3 px-4 font-mono text-xs font-semibold text-slate-900 whitespace-nowrap">
                           <div>{String(r.requisition_number)}</div>
                           <span className="inline-block mt-1 text-[10px] font-sans font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
@@ -491,7 +501,15 @@ export function AdminRequisitionsView({ onNavigateToReservations }: { onNavigate
                           )}
                         </td>
                         <td className="py-3 px-4">
-                          <StatusTag status={String(r.status)} />
+                          <div className="flex flex-col items-start gap-1">
+                            <StatusTag status={String(r.status)} />
+                            {isDelayed && (
+                              <StatusTag
+                                status="APPROVAL_DELAYED"
+                                customLabel={`Waited ${formatWaitDuration(waitingHours)}`}
+                              />
+                            )}
+                          </div>
                         </td>
                         <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
                           {String(r.status) === 'PENDING' && (
@@ -2503,6 +2521,17 @@ export function AdminSettingsView() {
                 max={168}
                 value={settings.reservation_expiry_hours || '24'}
                 onChange={(e) => setSettings({ ...settings, reservation_expiry_hours: e.target.value })}
+                className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-md font-mono min-h-[44px] sm:min-h-0"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Pending Requisition Alert Delay (Hours)</label>
+              <input
+                type="number"
+                min={1}
+                max={168}
+                value={settings.approval_alert_hours || '2'}
+                onChange={(e) => setSettings({ ...settings, approval_alert_hours: e.target.value })}
                 className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-md font-mono min-h-[44px] sm:min-h-0"
               />
             </div>

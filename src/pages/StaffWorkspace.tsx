@@ -11,8 +11,9 @@ import {
   Zap,
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
+import { EquipmentAlertsPanel, type EquipmentAlertsPayload } from '../components/EquipmentAlertsPanel';
 import { NotificationsView, ProfileAndSecurityView } from '../components/NotificationsAndProfile';
-import { StatusTag, formatDateOnly, formatDateTime } from '../components/StatusText';
+import { StatusTag, formatDateOnly, formatDateTime, formatWaitDuration } from '../components/StatusText';
 import { ApiError, apiFetch } from '../lib/api';
 import type { CategoryStockItem, EquipmentCategory, EquipmentModel, UserProfile } from '../types';
 
@@ -100,7 +101,16 @@ function StaffDashboardHome({
   onBookCategory: (categoryId: number) => void;
 }) {
   const [data, setData] = useState<{
-    stats: { pendingRequisitions: number; activeReservations: number; borrowedCount: number; overdueCount: number };
+    stats: {
+      pendingRequisitions: number;
+      activeReservations: number;
+      borrowedCount: number;
+      overdueCount: number;
+      delayedApprovalCount?: number;
+      returnedCount?: number;
+    };
+    approvalAlertHours?: number;
+    alerts?: EquipmentAlertsPayload;
     categoryStock?: CategoryStockItem[];
     borrowedItems: Array<Record<string, unknown>>;
     activeReservations: Array<Record<string, unknown>>;
@@ -166,6 +176,16 @@ function StaffDashboardHome({
         </button>
       </div>
 
+      {/* Color-Coded Alerts Panel (Red: Waited Too Long, Blue: Out, Green: Returned) */}
+      <EquipmentAlertsPanel
+        alerts={data.alerts}
+        approvalAlertHours={data.approvalAlertHours}
+        isAdmin={false}
+        onOpenDelayedApprovals={() => onNavigate('requisitions')}
+        onOpenOut={() => onNavigate('borrowed')}
+        onOpenReturned={() => onNavigate('history')}
+      />
+
       {/* KPI Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="bg-white border border-slate-200 rounded-lg p-5">
@@ -191,8 +211,8 @@ function StaffDashboardHome({
           </button>
         </div>
         <div className="bg-white border border-slate-200 rounded-lg p-5">
-          <div className="text-xs font-medium text-slate-500">Currently Borrowed</div>
-          <div className="mt-2 text-2xl font-bold text-slate-900 font-mono tabular-nums">{data.stats.borrowedCount}</div>
+          <div className="text-xs font-medium text-slate-500">Out (Currently Borrowed)</div>
+          <div className="mt-2 text-2xl font-bold text-blue-700 font-mono tabular-nums">{data.stats.borrowedCount}</div>
           <button
             type="button"
             onClick={() => onNavigate('borrowed')}
@@ -390,22 +410,36 @@ function StaffDashboardHome({
           <div className="py-8 text-center text-sm text-slate-500">No bookings submitted yet.</div>
         ) : (
           <div className="divide-y divide-slate-200">
-            {(data.recentRequisitions || []).map((r) => (
-              <div key={String(r.id)} className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs font-semibold text-slate-900">{String(r.requisition_number)}</span>
-                    <span className="text-sm font-medium text-slate-900">{String(r.items_summary || 'Equipment Request')}</span>
+            {(data.recentRequisitions || []).map((r) => {
+              const isDelayed = Boolean(r.approval_delayed);
+              const waitingHours = Number(r.waiting_hours || 0);
+              return (
+                <div
+                  key={String(r.id)}
+                  className={`px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                    isDelayed ? 'bg-red-50/40' : ''
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs font-semibold text-slate-900">{String(r.requisition_number)}</span>
+                      <span className="text-sm font-medium text-slate-900">{String(r.items_summary || 'Equipment Request')}</span>
+                    </div>
+                    <div className="text-xs text-slate-600 mt-0.5 truncate">{String(r.purpose)}</div>
+                    <div className="text-xs text-slate-500 tabular-nums mt-0.5">
+                      Need: {formatDateOnly(String(r.required_date))} · Return: {formatDateOnly(String(r.expected_return_date))}
+                      {r.rejection_reason ? ` · Note: ${String(r.rejection_reason)}` : ''}
+                    </div>
                   </div>
-                  <div className="text-xs text-slate-600 mt-0.5 truncate">{String(r.purpose)}</div>
-                  <div className="text-xs text-slate-500 tabular-nums mt-0.5">
-                    Need: {formatDateOnly(String(r.required_date))} · Return: {formatDateOnly(String(r.expected_return_date))}
-                    {r.rejection_reason ? ` · Note: ${String(r.rejection_reason)}` : ''}
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <StatusTag status={String(r.status)} />
+                    {isDelayed && (
+                      <StatusTag status="APPROVAL_DELAYED" customLabel={`Waited ${formatWaitDuration(waitingHours)}`} />
+                    )}
                   </div>
                 </div>
-                <StatusTag status={String(r.status)} />
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -1073,11 +1107,18 @@ function StaffRequisitions() {
             <div className="md:hidden divide-y divide-slate-200">
               {requisitions.map((r) => {
                 const items = (r.items as Array<Record<string, unknown>>) || [];
+                const isDelayed = Boolean(r.approval_delayed);
+                const waitingHours = Number(r.waiting_hours || 0);
                 return (
-                  <div key={String(r.id)} className="p-4 space-y-2.5">
+                  <div key={String(r.id)} className={`p-4 space-y-2.5 ${isDelayed ? 'bg-red-50/40' : ''}`}>
                     <div className="flex items-start justify-between gap-2">
                       <span className="font-mono text-xs font-semibold text-slate-900">{String(r.requisition_number)}</span>
-                      <StatusTag status={String(r.status)} />
+                      <div className="flex flex-col items-end gap-1">
+                        <StatusTag status={String(r.status)} />
+                        {isDelayed && (
+                          <StatusTag status="APPROVAL_DELAYED" customLabel={`Waited ${formatWaitDuration(waitingHours)}`} />
+                        )}
+                      </div>
                     </div>
                     <div className="space-y-0.5">
                       {items.map((it) => (
@@ -1121,8 +1162,10 @@ function StaffRequisitions() {
                 <tbody className="divide-y divide-slate-200">
                   {requisitions.map((r) => {
                     const items = (r.items as Array<Record<string, unknown>>) || [];
+                    const isDelayed = Boolean(r.approval_delayed);
+                    const waitingHours = Number(r.waiting_hours || 0);
                     return (
-                      <tr key={String(r.id)} className="hover:bg-slate-50">
+                      <tr key={String(r.id)} className={isDelayed ? 'bg-red-50/40 hover:bg-red-50/70' : 'hover:bg-slate-50'}>
                         <td className="py-3 px-4 font-mono text-xs font-semibold text-slate-900 whitespace-nowrap">
                           {String(r.requisition_number)}
                         </td>
@@ -1139,7 +1182,12 @@ function StaffRequisitions() {
                           <div>Return: {formatDateOnly(String(r.expected_return_date))}</div>
                         </td>
                         <td className="py-3 px-4">
-                          <StatusTag status={String(r.status)} />
+                          <div className="flex flex-col items-start gap-1">
+                            <StatusTag status={String(r.status)} />
+                            {isDelayed && (
+                              <StatusTag status="APPROVAL_DELAYED" customLabel={`Waited ${formatWaitDuration(waitingHours)}`} />
+                            )}
+                          </div>
                         </td>
                         <td className="py-3 px-4 text-xs text-slate-600">
                           {r.rejection_reason ? (
