@@ -696,6 +696,46 @@ router.put('/categories/:id', (req: AuthenticatedRequest, res) => {
   }
 });
 
+router.delete('/categories/:id', (req: AuthenticatedRequest, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    res.status(400).json({ error: 'Invalid category ID.' });
+    return;
+  }
+
+  const existing = db.prepare('SELECT id, name, code_prefix FROM equipment_categories WHERE id = ?').get(id) as
+    | { id: number; name: string; code_prefix: string }
+    | undefined;
+  if (!existing) {
+    res.status(404).json({ error: 'Category not found.' });
+    return;
+  }
+
+  const modelCount = (
+    db.prepare('SELECT COUNT(*) as cnt FROM equipment WHERE category_id = ?').get(id) as { cnt: number }
+  ).cnt;
+  if (modelCount > 0) {
+    res.status(409).json({
+      error: `Cannot remove category "${existing.name}" because it still contains ${modelCount} catalog item(s). Remove or reassign those items first.`,
+    });
+    return;
+  }
+
+  db.prepare('DELETE FROM equipment_categories WHERE id = ?').run(id);
+  checkpointDatabase(true);
+
+  logAudit({
+    userId: req.user!.id,
+    action: 'CATEGORY_DELETED',
+    entityType: 'equipment_category',
+    entityId: id,
+    description: `Removed equipment category "${existing.name}" (${existing.code_prefix}).`,
+    ipAddress: getClientIp(req),
+  });
+
+  res.json({ ok: true });
+});
+
 router.get('/equipment', (_req, res) => {
   sweepExpirationsAndOverdue();
 
@@ -824,6 +864,75 @@ router.patch('/equipment/:id/toggle-active', (req: AuthenticatedRequest, res) =>
     ipAddress: getClientIp(req),
   });
   res.json({ ok: true, is_active: nextActive });
+});
+
+router.delete('/equipment/:id', (req: AuthenticatedRequest, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    res.status(400).json({ error: 'Invalid equipment item ID.' });
+    return;
+  }
+
+  const existing = db.prepare('SELECT id, name, brand, model FROM equipment WHERE id = ?').get(id) as
+    | { id: number; name: string; brand: string; model: string }
+    | undefined;
+  if (!existing) {
+    res.status(404).json({ error: 'Equipment catalog item not found.' });
+    return;
+  }
+
+  const activeUnits = (
+    db
+      .prepare("SELECT COUNT(*) as cnt FROM equipment_units WHERE equipment_id = ? AND status IN ('BORROWED', 'RESERVED')")
+      .get(id) as { cnt: number }
+  ).cnt;
+  if (activeUnits > 0) {
+    res.status(409).json({
+      error: `Cannot remove "${existing.name}" because ${activeUnits} unit(s) are currently reserved or out with staff.`,
+    });
+    return;
+  }
+
+  const reqRefs = (
+    db.prepare('SELECT COUNT(*) as cnt FROM requisition_items WHERE equipment_id = ?').get(id) as { cnt: number }
+  ).cnt;
+  const custodyRefs = (
+    db
+      .prepare(`
+        SELECT (
+          (SELECT COUNT(*) FROM reservations r JOIN equipment_units u ON u.id = r.equipment_unit_id WHERE u.equipment_id = ?) +
+          (SELECT COUNT(*) FROM issuances i JOIN equipment_units u ON u.id = i.equipment_unit_id WHERE u.equipment_id = ?) +
+          (SELECT COUNT(*) FROM returns ret JOIN equipment_units u ON u.id = ret.equipment_unit_id WHERE u.equipment_id = ?)
+        ) AS cnt
+      `)
+      .get(id, id, id) as { cnt: number }
+  ).cnt;
+
+  if (reqRefs > 0 || custodyRefs > 0) {
+    res.status(409).json({
+      error: `Cannot permanently delete "${existing.name}" because it has historical booking or custody records. Use Disable instead to hide it from new bookings.`,
+    });
+    return;
+  }
+
+  const deletedUnits = db.transaction(() => {
+    const unitRes = db.prepare('DELETE FROM equipment_units WHERE equipment_id = ?').run(id);
+    db.prepare('DELETE FROM equipment WHERE id = ?').run(id);
+    return unitRes.changes;
+  }).immediate();
+
+  checkpointDatabase(true);
+
+  logAudit({
+    userId: req.user!.id,
+    action: 'EQUIPMENT_MODEL_DELETED',
+    entityType: 'equipment',
+    entityId: id,
+    description: `Removed equipment catalog item "${existing.name}" along with ${deletedUnits} unissued physical unit(s).`,
+    ipAddress: getClientIp(req),
+  });
+
+  res.json({ ok: true, deletedUnits });
 });
 
 function generateNextAssetCodes(prefix: string, count: number): string[] {
@@ -1000,6 +1109,68 @@ router.put('/units/:id', (req: AuthenticatedRequest, res) => {
   } catch {
     res.status(409).json({ error: 'Asset code conflicts with another unit.' });
   }
+});
+
+router.delete('/units/:id', (req: AuthenticatedRequest, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    res.status(400).json({ error: 'Invalid unit ID.' });
+    return;
+  }
+
+  const existing = db
+    .prepare(`
+      SELECT u.id, u.asset_code, u.status, e.name AS equipment_name
+      FROM equipment_units u
+      JOIN equipment e ON e.id = u.equipment_id
+      WHERE u.id = ?
+    `)
+    .get(id) as { id: number; asset_code: string; status: string; equipment_name: string } | undefined;
+
+  if (!existing) {
+    res.status(404).json({ error: 'Equipment unit not found.' });
+    return;
+  }
+
+  if (existing.status === 'BORROWED' || existing.status === 'RESERVED') {
+    res.status(409).json({
+      error: `Cannot remove physical unit ${existing.asset_code} while it is ${existing.status}. Use Return or Release Reservation first.`,
+    });
+    return;
+  }
+
+  const historyRefs = (
+    db
+      .prepare(`
+        SELECT (
+          (SELECT COUNT(*) FROM reservations WHERE equipment_unit_id = ?) +
+          (SELECT COUNT(*) FROM issuances WHERE equipment_unit_id = ?) +
+          (SELECT COUNT(*) FROM returns WHERE equipment_unit_id = ?)
+        ) AS cnt
+      `)
+      .get(id, id, id) as { cnt: number }
+  ).cnt;
+
+  if (historyRefs > 0) {
+    res.status(409).json({
+      error: `Physical unit ${existing.asset_code} has historical custody records and cannot be permanently deleted. Edit its status to Retired or Lost instead.`,
+    });
+    return;
+  }
+
+  db.prepare('DELETE FROM equipment_units WHERE id = ?').run(id);
+  checkpointDatabase(true);
+
+  logAudit({
+    userId: req.user!.id,
+    action: 'EQUIPMENT_UNIT_DELETED',
+    entityType: 'equipment_unit',
+    entityId: id,
+    description: `Removed physical unit ${existing.asset_code} (${existing.equipment_name}).`,
+    ipAddress: getClientIp(req),
+  });
+
+  res.json({ ok: true, assetCode: existing.asset_code });
 });
 
 // ======================== REQUISITION APPROVAL & RESERVATION ENGINE ========================

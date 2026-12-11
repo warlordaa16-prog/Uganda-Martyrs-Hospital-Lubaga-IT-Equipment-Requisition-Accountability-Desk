@@ -1590,7 +1590,10 @@ export function AdminCategoriesView() {
   const [prefix, setPrefix] = useState('');
   const [description, setDescription] = useState('');
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<EquipmentCategory | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
 
   async function loadCats() {
     setError('');
@@ -1609,17 +1612,20 @@ export function AdminCategoriesView() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError('');
+    setSuccess('');
     try {
       if (editingId) {
         await apiFetch(`/api/admin/categories/${editingId}`, {
           method: 'PUT',
           body: JSON.stringify({ name, code_prefix: prefix, description }),
         });
+        setSuccess(`Updated category "${name.trim()}".`);
       } else {
         await apiFetch('/api/admin/categories', {
           method: 'POST',
           body: JSON.stringify({ name, code_prefix: prefix, description }),
         });
+        setSuccess(`Added category "${name.trim()}".`);
       }
       setEditingId(null);
       setName('');
@@ -1631,15 +1637,34 @@ export function AdminCategoriesView() {
     }
   }
 
+  async function handleDeleteCategory() {
+    if (!deleteTarget) return;
+    setDeleteBusy(true);
+    setError('');
+    setSuccess('');
+    try {
+      await apiFetch(`/api/admin/categories/${deleteTarget.id}`, { method: 'DELETE' });
+      setSuccess(`Removed category "${deleteTarget.name}".`);
+      setDeleteTarget(null);
+      await loadCats();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to remove category.');
+      setDeleteTarget(null);
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div>
         <h2 className="text-xl font-bold text-slate-900">Equipment Categories</h2>
         <p className="text-sm text-slate-600 mt-0.5">
-          Dynamically configure equipment categories and unique asset code prefixes (e.g., LAP-001, PROJ-001).
+          Dynamically add, update, or remove equipment categories and unique asset code prefixes (e.g., LAP-001, PROJ-001).
         </p>
       </div>
 
+      {success && <div className="rounded-md bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800">{success}</div>}
       {error && (
         <div className="rounded-md bg-red-50 border border-red-200 p-3 text-sm text-red-800 flex flex-wrap items-center justify-between gap-3">
           <span>{error}</span>
@@ -1725,18 +1750,28 @@ export function AdminCategoriesView() {
                   {c.model_count || 0} models · {c.unit_count || 0} units
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingId(c.id);
-                  setName(c.name);
-                  setPrefix(c.code_prefix);
-                  setDescription(c.description);
-                }}
-                className="px-3 py-2 min-h-[40px] text-xs font-medium text-slate-700 border border-slate-300 rounded-md hover:bg-slate-100 shrink-0"
-              >
-                Edit
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingId(c.id);
+                    setName(c.name);
+                    setPrefix(c.code_prefix);
+                    setDescription(c.description);
+                  }}
+                  className="px-3 py-2 min-h-[40px] text-xs font-medium text-slate-700 border border-slate-300 rounded-md hover:bg-slate-100"
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(c)}
+                  className="inline-flex items-center gap-1 px-3 py-2 min-h-[40px] text-xs font-medium text-red-700 border border-red-200 rounded-md hover:bg-red-50"
+                >
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Remove</span>
+                </button>
+              </div>
             </div>
           ))}
         </div>
@@ -1750,7 +1785,7 @@ export function AdminCategoriesView() {
                 <th className="py-3 px-4 font-medium">Description</th>
                 <th className="py-3 px-4 font-medium text-right">Models</th>
                 <th className="py-3 px-4 font-medium text-right">Physical Units</th>
-                <th className="py-3 px-4 font-medium text-right">Action</th>
+                <th className="py-3 px-4 font-medium text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
@@ -1764,7 +1799,7 @@ export function AdminCategoriesView() {
                   <td className="py-3 px-4 text-slate-600">{c.description || '—'}</td>
                   <td className="py-3 px-4 text-right font-mono tabular-nums">{c.model_count || 0}</td>
                   <td className="py-3 px-4 text-right font-mono tabular-nums">{c.unit_count || 0}</td>
-                  <td className="py-3 px-4 text-right">
+                  <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
                     <button
                       type="button"
                       onClick={() => {
@@ -1777,6 +1812,14 @@ export function AdminCategoriesView() {
                     >
                       Edit
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(c)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-red-700 border border-red-200 rounded hover:bg-red-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Remove</span>
+                    </button>
                   </td>
                 </tr>
               ))}
@@ -1784,6 +1827,21 @@ export function AdminCategoriesView() {
           </table>
         </div>
       </div>
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Remove Equipment Category"
+        message={
+          deleteTarget
+            ? `Are you sure you want to remove "${deleteTarget.name}" (${deleteTarget.code_prefix})? Categories containing equipment items must have their items removed first.`
+            : ''
+        }
+        confirmLabel="Remove Category"
+        tone="danger"
+        busy={deleteBusy}
+        onConfirm={() => void handleDeleteCategory()}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }
@@ -1818,8 +1876,11 @@ export function AdminInventoryView() {
     notes: '',
   });
 
-  // Edit unit modal
+  // Edit / remove unit modals
   const [editingUnit, setEditingUnit] = useState<EquipmentUnit | null>(null);
+  const [deleteUnitTarget, setDeleteUnitTarget] = useState<EquipmentUnit | null>(null);
+  const [deleteModelTarget, setDeleteModelTarget] = useState<EquipmentModel | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   async function loadAll() {
     setError('');
@@ -1949,6 +2010,54 @@ export function AdminInventoryView() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to change catalog item status.');
     }
+  }
+
+  async function handleDeleteUnit() {
+    if (!deleteUnitTarget) return;
+    setDeleteBusy(true);
+    setError('');
+    setSuccess('');
+    try {
+      await apiFetch(`/api/admin/units/${deleteUnitTarget.id}`, { method: 'DELETE' });
+      setSuccess(`Removed physical unit ${deleteUnitTarget.asset_code} (${deleteUnitTarget.equipment_name}).`);
+      setDeleteUnitTarget(null);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to remove physical unit.');
+      setDeleteUnitTarget(null);
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
+  async function handleDeleteModel() {
+    if (!deleteModelTarget) return;
+    setDeleteBusy(true);
+    setError('');
+    setSuccess('');
+    try {
+      await apiFetch(`/api/admin/equipment/${deleteModelTarget.id}`, { method: 'DELETE' });
+      setSuccess(`Removed catalog item "${deleteModelTarget.name}".`);
+      setDeleteModelTarget(null);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to remove catalog item.');
+      setDeleteModelTarget(null);
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
+  function openAddUnitsForModel(modelId: number) {
+    setShowModelForm(false);
+    setShowUnitForm(true);
+    setUnitForm((prev) => ({
+      ...prev,
+      equipment_id: String(modelId),
+      quantity: '1',
+      serial_number: '',
+    }));
+    void suggestNextCode(String(modelId));
   }
 
   const filteredUnits = units.filter((u) => {
@@ -2291,13 +2400,24 @@ export function AdminInventoryView() {
                           <span>Location: {u.current_location}</span>
                         )}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setEditingUnit(u)}
-                        className="px-3 py-2 min-h-[40px] text-xs font-medium text-slate-700 border border-slate-300 rounded-md hover:bg-slate-100 shrink-0"
-                      >
-                        Edit
-                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setEditingUnit(u)}
+                          className="px-3 py-2 min-h-[40px] text-xs font-medium text-slate-700 border border-slate-300 rounded-md hover:bg-slate-100"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          disabled={u.status === 'BORROWED' || u.status === 'RESERVED'}
+                          onClick={() => setDeleteUnitTarget(u)}
+                          className="inline-flex items-center gap-1 px-3 py-2 min-h-[40px] text-xs font-medium text-red-700 border border-red-200 rounded-md hover:bg-red-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Remove</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -2314,7 +2434,7 @@ export function AdminInventoryView() {
                       <th className="py-3 px-4 font-medium">Condition</th>
                       <th className="py-3 px-4 font-medium">Custody / Location</th>
                       <th className="py-3 px-4 font-medium">Status</th>
-                      <th className="py-3 px-4 font-medium text-right">Action</th>
+                      <th className="py-3 px-4 font-medium text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
@@ -2343,13 +2463,27 @@ export function AdminInventoryView() {
                         <td className="py-3 px-4">
                           <StatusTag status={u.status} />
                         </td>
-                        <td className="py-3 px-4 text-right">
+                        <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
                           <button
                             type="button"
                             onClick={() => setEditingUnit(u)}
                             className="px-2.5 py-1 text-xs font-medium text-slate-700 border border-slate-300 rounded hover:bg-slate-100"
                           >
                             Edit
+                          </button>
+                          <button
+                            type="button"
+                            disabled={u.status === 'BORROWED' || u.status === 'RESERVED'}
+                            onClick={() => setDeleteUnitTarget(u)}
+                            title={
+                              u.status === 'BORROWED' || u.status === 'RESERVED'
+                                ? 'Cannot remove a unit while reserved or out'
+                                : 'Remove unit'
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-red-700 border border-red-200 rounded hover:bg-red-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Remove</span>
                           </button>
                         </td>
                       </tr>
@@ -2399,6 +2533,16 @@ export function AdminInventoryView() {
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-2 pt-1">
+                    {!isDisabled && (
+                      <button
+                        type="button"
+                        onClick={() => openAddUnitsForModel(m.id)}
+                        className="inline-flex items-center justify-center gap-1 px-3 py-2 min-h-[40px] text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded-md"
+                      >
+                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Add Units</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setEditingModel(m)}
@@ -2413,11 +2557,19 @@ export function AdminInventoryView() {
                       className={`inline-flex items-center justify-center gap-1 px-3 py-2 min-h-[40px] text-xs font-medium border rounded-md ${
                         isDisabled
                           ? 'text-emerald-700 border-emerald-300 hover:bg-emerald-50'
-                          : 'text-red-700 border-red-200 hover:bg-red-50'
+                          : 'text-amber-700 border-amber-200 hover:bg-amber-50'
                       }`}
                     >
                       <Ban className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>{isDisabled ? 'Enable' : 'Disable'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteModelTarget(m)}
+                      className="inline-flex items-center justify-center gap-1 px-3 py-2 min-h-[40px] text-xs font-medium text-red-700 border border-red-200 rounded-md hover:bg-red-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Remove</span>
                     </button>
                   </div>
                 </div>
@@ -2463,6 +2615,16 @@ export function AdminInventoryView() {
                         {(m.maintenance_units || 0) + (m.damaged_units || 0)}
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
+                        {!isDisabled && (
+                          <button
+                            type="button"
+                            onClick={() => openAddUnitsForModel(m.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#14325B] rounded"
+                          >
+                            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Add Units</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => setEditingModel(m)}
@@ -2477,11 +2639,19 @@ export function AdminInventoryView() {
                           className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium border rounded ${
                             isDisabled
                               ? 'text-emerald-700 border-emerald-300 hover:bg-emerald-50'
-                              : 'text-red-700 border-red-200 hover:bg-red-50'
+                              : 'text-amber-700 border-amber-200 hover:bg-amber-50'
                           }`}
                         >
                           <Ban className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>{isDisabled ? 'Enable' : 'Disable'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteModelTarget(m)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-red-700 border border-red-200 rounded hover:bg-red-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Remove</span>
                         </button>
                       </td>
                     </tr>
@@ -2667,6 +2837,36 @@ export function AdminInventoryView() {
           </form>
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(deleteUnitTarget)}
+        title="Remove Physical Unit"
+        message={
+          deleteUnitTarget
+            ? `Permanently remove physical unit ${deleteUnitTarget.asset_code} (${deleteUnitTarget.equipment_name})? Units with historical custody records cannot be permanently deleted and should be marked Retired or Lost instead.`
+            : ''
+        }
+        confirmLabel="Remove Unit"
+        tone="danger"
+        busy={deleteBusy}
+        onConfirm={() => void handleDeleteUnit()}
+        onCancel={() => setDeleteUnitTarget(null)}
+      />
+
+      <ConfirmModal
+        open={Boolean(deleteModelTarget)}
+        title="Remove Equipment Catalog Item"
+        message={
+          deleteModelTarget
+            ? `Permanently remove "${deleteModelTarget.name}" and any unissued physical units? Items with historical booking or custody records cannot be permanently deleted and should be disabled instead.`
+            : ''
+        }
+        confirmLabel="Remove Item"
+        tone="danger"
+        busy={deleteBusy}
+        onConfirm={() => void handleDeleteModel()}
+        onCancel={() => setDeleteModelTarget(null)}
+      />
     </div>
   );
 }
